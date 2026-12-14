@@ -1,0 +1,112 @@
+# AI lab router config (LiteLLM Proxy)
+#
+# Your harness only ever talks to ONE OpenAI-compatible endpoint:
+#   base_url = http://<router-host>:4000/v1
+#   api_key  = a LiteLLM virtual key (never a provider key)
+# and asks for one of these task aliases:
+#
+#   lab-cheap     quick, high-volume work: summaries, classification, tool-call glue
+#   lab-code      coding and agentic work
+#   lab-research  long-context reading, synthesis, research
+#   lab-frontier  paid frontier model, for the hard problems only (has a budget cap)
+#   lab-local     Ollama on the laptop, for experiments only (never a fallback)
+#
+# Each alias lists several "deployments" (provider + model). LiteLLM spreads
+# requests across them, respects the rpm caps below, and on a 429 or outage
+# retries elsewhere, then falls back to the next alias in `fallbacks`.
+#
+# MODEL IDS CHANGE OFTEN. Lines marked VERIFY are best guesses as of Dec 2026.
+# Run scripts/list-models.sh to print the exact ids each provider offers today.
+
+model_list:
+  # ---------------- lab-cheap ----------------
+  - model_name: lab-cheap
+    litellm_params:
+      model: groq/openai/gpt-oss-120b
+      api_key: os.environ/GROQ_API_KEY
+      rpm: 30            # Groq free plan: ~30 RPM, ~1,000 req/day
+  - model_name: lab-cheap
+    litellm_params:
+      model: gemini/gemini-flash-lite-latest   # Google keeps this alias pointed at the newest Flash-Lite
+      api_key: os.environ/GEMINI_API_KEY
+      rpm: 15
+
+  # ---------------- lab-code ----------------
+  - model_name: lab-code
+    litellm_params:
+      model: nvidia_nim/moonshotai/kimi-k3.1-pro   # VERIFY on build.nvidia.com
+      api_key: os.environ/NVIDIA_API_KEY
+      rpm: 40            # build.nvidia.com free: 40 RPM
+  - model_name: lab-code
+    litellm_params:
+      model: nvidia_nim/z-ai/glm-5.3-flash         # VERIFY on build.nvidia.com
+      api_key: os.environ/NVIDIA_API_KEY
+      rpm: 40
+  - model_name: lab-code
+    litellm_params:
+      model: groq/qwen/qwen3.8-27b                 # VERIFY in Groq console
+      api_key: os.environ/GROQ_API_KEY
+      rpm: 30
+
+  # ---------------- lab-research ----------------
+  - model_name: lab-research
+    litellm_params:
+      model: gemini/gemini-flash-latest            # long context; free tier
+      api_key: os.environ/GEMINI_API_KEY
+      rpm: 10
+  - model_name: lab-research
+    litellm_params:
+      model: nvidia_nim/nvidia/nemotron-3-ultra-550b-a55b   # VERIFY on build.nvidia.com
+      api_key: os.environ/NVIDIA_API_KEY
+      rpm: 40
+
+  # ---------------- shared free safety net ----------------
+  # OpenRouter's free router picks any available free model that supports
+  # your request (tools, JSON, vision). 20 RPM; 50/day, or 1,000/day once
+  # you have bought $10 of credits at any point.
+  - model_name: lab-free-pool
+    litellm_params:
+      model: openrouter/openrouter/free
+      api_key: os.environ/OPENROUTER_API_KEY
+      rpm: 20
+
+  # ---------------- lab-frontier (paid) ----------------
+  - model_name: lab-frontier
+    litellm_params:
+      model: openrouter/anthropic/claude-sonnet-5.5   # VERIFY on openrouter.ai/models
+      api_key: os.environ/OPENROUTER_API_KEY
+
+  # ---------------- lab-local (optional, experiments only) ----------------
+  # Start Ollama on the laptop and `ollama pull <model>` first. When the
+  # router runs in the cloud, reach the laptop over Tailscale and set
+  # OLLAMA_BASE_URL to http://<laptop-tailscale-name>:11434
+  - model_name: lab-local
+    litellm_params:
+      model: ollama_chat/qwen3:8b                  # any model you have pulled
+      api_base: os.environ/OLLAMA_BASE_URL
+
+router_settings:
+  routing_strategy: simple-shuffle   # spreads load, weighted by rpm
+  num_retries: 2
+  allowed_fails: 2                   # after 2 failures in a minute...
+  cooldown_time: 60                  # ...bench that deployment for 60s
+  fallbacks:
+    # Free first, then the shared free pool. Nothing falls back to a paid
+    # model automatically: you opt in to spend by asking for lab-frontier.
+    - lab-cheap: [lab-free-pool]
+    - lab-code: [lab-research, lab-free-pool]
+    - lab-research: [lab-code, lab-free-pool]
+    - lab-frontier: [lab-code]
+  # Hard monthly cap on paid OpenRouter spend. Raise when you trust it.
+  provider_budget_config:
+    openrouter:
+      budget_limit: 10.00    # USD
+      time_period: 30d
+
+litellm_settings:
+  drop_params: true          # silently drop params a provider doesn't support
+  request_timeout: 120
+
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY
+  database_url: os.environ/DATABASE_URL     # enables per-key spend tracking + UI
