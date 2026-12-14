@@ -3,7 +3,7 @@
 # line marked VERIFY in litellm-config.yaml.  Usage: ./scripts/list-models.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
-set -a; source .env; set +a
+if [ -f .env ]; then set -a; source .env; set +a; fi   # else keys come from ./scripts/up.sh
 need() { command -v "$1" >/dev/null || { echo "Please install $1"; exit 1; }; }
 need curl; need jq
 

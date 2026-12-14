@@ -4,7 +4,7 @@
 #   ROUTER=http://lab-router:4000 ./scripts/smoke-test.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
-set -a; source .env; set +a
+if [ -f .env ]; then set -a; source .env; set +a; fi   # else keys come from ./scripts/up.sh
 ROUTER=${ROUTER:-http://localhost:4000}
 for alias in lab-cheap lab-code lab-research ${EXTRA_ALIASES:-}; do
   printf '%-14s ' "$alias"

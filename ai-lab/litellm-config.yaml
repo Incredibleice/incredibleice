@@ -8,8 +8,15 @@
 #   lab-cheap     quick, high-volume work: summaries, classification, tool-call glue
 #   lab-code      coding and agentic work
 #   lab-research  long-context reading, synthesis, research
-#   lab-frontier  paid frontier model, for the hard problems only (has a budget cap)
-#   lab-local     Ollama on the laptop, for experiments only (never a fallback)
+#   lab-frontier      paid: Claude Sonnet 5.5 (direct), for hard problems
+#   lab-frontier-max  paid: Claude Opus 5.5 (direct), the hardest ones
+#   lab-frontier-alt  paid: OpenAI, as a second opinion / fallback
+#   lab-cheap-paid    paid but tiny: Claude Haiku 5.5, last resort for lab-cheap
+#   lab-local         Ollama on the laptop, for experiments only (never a fallback)
+#
+# Send a stable session id with every request of one task (header
+# x-litellm-session-id, or metadata.session_id). The router then keeps that
+# task on the same backing model, which keeps provider prompt caches warm.
 #
 # Each alias lists several "deployments" (provider + model). LiteLLM spreads
 # requests across them, respects the rpm caps below, and on a 429 or outage
@@ -70,11 +77,41 @@ model_list:
       api_key: os.environ/OPENROUTER_API_KEY
       rpm: 20
 
-  # ---------------- lab-frontier (paid) ----------------
+  # ---------------- paid models ----------------
+  # Prices per 1M tokens (Dec 2026): Sonnet 5.5 $2 in / $10 out, cache reads
+  # $0.10; Opus 5.5 $4 / $20; Haiku 5.5 $0.10 / $0.50. Prompt caching is
+  # injected automatically on the system prompt and the newest message, so an
+  # agent loop re-reads its history at ~5% of the normal input price.
   - model_name: lab-frontier
+    litellm_params:
+      model: anthropic/claude-sonnet-5-5
+      api_key: os.environ/ANTHROPIC_API_KEY
+      cache_control_injection_points:
+        - location: message
+          role: system
+        - location: message
+          index: -1
+  - model_name: lab-frontier-max
+    litellm_params:
+      model: anthropic/claude-opus-5-5
+      api_key: os.environ/ANTHROPIC_API_KEY
+      cache_control_injection_points:
+        - location: message
+          role: system
+        - location: message
+          index: -1
+  - model_name: lab-frontier-alt
+    litellm_params:
+      model: openai/gpt-6.2-sol          # $2 / $10, cached input $0.10; caching is automatic
+      api_key: os.environ/OPENAI_API_KEY
+  - model_name: lab-frontier-alt
     litellm_params:
       model: openrouter/anthropic/claude-sonnet-5.5   # VERIFY on openrouter.ai/models
       api_key: os.environ/OPENROUTER_API_KEY
+  - model_name: lab-cheap-paid
+    litellm_params:
+      model: anthropic/claude-haiku-5-5
+      api_key: os.environ/ANTHROPIC_API_KEY
 
   # ---------------- lab-local (optional, experiments only) ----------------
   # Start Ollama on the laptop and `ollama pull <model>` first. When the
@@ -90,22 +127,35 @@ router_settings:
   num_retries: 2
   allowed_fails: 2                   # after 2 failures in a minute...
   cooldown_time: 60                  # ...bench that deployment for 60s
+  # Keep one task (same session id) on the same backing model so provider
+  # prompt caches stay warm; move it only if that model goes down.
+  optional_pre_call_checks: ["session_affinity"]
+  deployment_affinity_ttl_seconds: 3600
+  session_affinity_repin_on_failover: true
   fallbacks:
-    # Free first, then the shared free pool. Nothing falls back to a paid
-    # model automatically: you opt in to spend by asking for lab-frontier.
-    - lab-cheap: [lab-free-pool]
+    # Free first. The only automatic paid step is Haiku 5.5 for lab-cheap
+    # (fractions of a cent). Frontier spend is always opt-in by alias.
+    - lab-cheap: [lab-free-pool, lab-cheap-paid]
     - lab-code: [lab-research, lab-free-pool]
     - lab-research: [lab-code, lab-free-pool]
-    - lab-frontier: [lab-code]
-  # Hard monthly cap on paid OpenRouter spend. Raise when you trust it.
-  provider_budget_config:
-    openrouter:
-      budget_limit: 10.00    # USD
-      time_period: 30d
+    - lab-frontier: [lab-frontier-alt]
+    - lab-frontier-max: [lab-frontier]
+    - lab-frontier-alt: [lab-frontier]
 
 litellm_settings:
   drop_params: true          # silently drop params a provider doesn't support
-  request_timeout: 120
+  request_timeout: 600       # frontier models can think for minutes
+  # Hard cap on total paid spend across all providers. For a "special build",
+  # raise this (or give that build its own virtual key with its own budget).
+  max_budget: 100            # USD
+  budget_duration: 30d
+  # Opt-in response cache: identical requests that send
+  # {"cache": {"use-cache": true}} are answered from memory for free.
+  cache: true
+  cache_params:
+    type: local
+    mode: default_off
+    ttl: 86400
 
 general_settings:
   master_key: os.environ/LITELLM_MASTER_KEY
