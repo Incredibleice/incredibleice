@@ -1,0 +1,7 @@
+{
+  "_comment": "Alias map for running bench.py in OpenRouter mode against the offline mock router.",
+  "lab-cheap": ["lab-cheap"],
+  "lab-code": ["lab-code", "lab-cheap"],
+  "lab-research": ["lab-research", "lab-cheap"],
+  "lab-frontier": ["anthropic/claude-sonnet-5.5", "lab-cheap"]
+}

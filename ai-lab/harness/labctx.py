@@ -132,7 +132,8 @@ class StepLog:
         u = resp.usage
         details = getattr(u, "prompt_tokens_details", None)
         cached = getattr(details, "cached_tokens", 0) or 0
-        cost = float(raw.headers.get("x-litellm-response-cost") or 0)
+        # LiteLLM proxy reports cost in a header; OpenRouter in usage.cost.
+        cost = float(raw.headers.get("x-litellm-response-cost") or getattr(u, "cost", 0) or 0)
         model = raw.headers.get("x-litellm-model-name") or resp.model  # the backing model, not the alias
         return cls(step, alias, model, u.prompt_tokens, cached, u.completion_tokens,
                    cost, round(time.time() - started, 2))

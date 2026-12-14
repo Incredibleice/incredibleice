@@ -1,8 +1,89 @@
-# AI lab: model router
+# AI lab: models, harness, and (later) your own router
 
-One OpenAI-compatible endpoint in front of free hosted open-source models
-(Groq, NVIDIA build.nvidia.com, Google AI Studio, OpenRouter free pool), a
-capped paid frontier model, and an optional local Ollama model.
+Your harness asks for a **task alias** (`lab-cheap`, `lab-code`,
+`lab-research`, `lab-frontier`, `lab-frontier-max`) and never names a
+provider model. That lets you start simple and change what sits behind the
+aliases without touching harness code.
+
+| Stage | Behind the aliases | Server needed |
+|---|---|---|
+| **1. Start here: OpenRouter only** | OpenRouter: its free pool plus paid Claude and OpenAI, one key | None |
+| 2. Later: your own router | LiteLLM proxy (this folder's `docker-compose.yml`): stacks free NVIDIA, Gemini and Groq tiers, direct Claude/OpenAI, Ollama | A laptop or small VM |
+
+## Start here: OpenRouter only (about 10 minutes, no server)
+
+1. Create an [OpenRouter](https://openrouter.ai/keys) key. Give it a credit
+   limit of **$100 with a monthly reset**; that is your budget cap. For a
+   special build, make a second key with its own limit.
+2. Optional but worth it: buy $10 of credits once. That raises the free
+   models from 50 to 1,000 requests a day.
+3. Store the key in Bitwarden as `OPENROUTER_API_KEY` (see Secrets below), or
+   for a quick test just `export OPENROUTER_API_KEY=sk-or-...`.
+4. Run the sample:
+
+   ```
+   cd harness && pip install -r requirements.txt
+   python check_models.py       # confirms the model ids in models.openrouter.json
+   python bench.py              # free models; --frontier adds a Claude step
+   ```
+
+   Or with Bitwarden: `./scripts/up.sh "cd harness && python bench.py"`.
+
+Aliases live in `harness/models.openrouter.json`. Each alias is a list
+tried in order (OpenRouter's fallback feature): free first, then a cheap
+paid model if the free pool is rate limited. Claude requests get automatic
+prompt caching, and each task sends one session id so OpenRouter keeps it on
+the same provider and the cache stays warm.
+
+Any other tool can use the same key: point OpenCode, Aider or Hermes Agent at
+`https://openrouter.ai/api/v1`.
+
+## Secrets: Bitwarden, never files in this repo
+
+Keys live in [Bitwarden Secrets Manager](https://bitwarden.com/help/secrets-manager-plans)
+(free plan: 2 users, 3 projects, 3 machine accounts). Your account logins and
+recovery codes live in the regular Bitwarden password manager, same account.
+
+1. Create a Bitwarden account, turn on two-step login, and save the recovery
+   code somewhere offline (printed, or on a USB drive with an encrypted export).
+2. In Secrets Manager create project `ai-lab` and add one secret per variable
+   in `.env.example`, named exactly the same. In OpenRouter mode you only
+   need `OPENROUTER_API_KEY`.
+3. Create a machine account with read access to `ai-lab`; store its access
+   token in your OS keychain (commands at the top of `scripts/up.sh`).
+4. Install the [`bws` CLI](https://bitwarden.com/help/secrets-manager-cli) and
+   set `BWS_PROJECT_ID`.
+
+`./scripts/up.sh <command>` runs any command with the keys injected as
+environment variables for that one command (with no command it starts the
+LiteLLM router). Nothing is written to disk. A local `.env`
+still works as a fallback for quick tests, and is git-ignored.
+
+## Sample run: does the lab work, and what does it cost?
+
+`harness/bench.py` runs three tasks (through OpenRouter, or your own router) and prints tokens,
+cached tokens and dollars per step:
+
+1. **Research**: compare providers from given sources, with citations (`lab-research`).
+2. **Coding**: write `parse_duration` plus tests; the script runs the tests (`lab-code`).
+3. **Model switch**: plan on `lab-code`, compact the history into a summary
+   with `lab-cheap`, then continue on `lab-research` and check it still knows
+   the codename, deadline, limits and decisions.
+
+```
+cd harness && pip install -r requirements.txt
+python bench.py                       # OpenRouter mode (default)
+python bench.py --frontier            # adds one Claude Sonnet 5.5 review step: a few cents
+LAB_BACKEND=proxy LAB_KEY=sk-... python bench.py   # through your own LiteLLM router
+```
+
+A `--max-cost` guard (default $0.50) stops a run that goes over.
+`harness/labctx.py` is the portable conversation store the benchmark uses;
+it is the seed of your own harness. `python -m pytest harness/tests` runs its
+unit tests, and `litellm --config harness/tests/mock-config.yaml` gives you a
+free, offline fake router to develop against.
+
+## Later: your own router (LiteLLM proxy)
 
 Any harness (your own code, an agent framework, a coding CLI) points at:
 
@@ -28,26 +109,7 @@ Total paid spend is capped at **$100 per 30 days** (`max_budget` in
 `litellm-config.yaml`). For a special build, raise it or give that build its
 own virtual key and budget.
 
-## Secrets: Bitwarden, never files in this repo
-
-Keys live in [Bitwarden Secrets Manager](https://bitwarden.com/help/secrets-manager-plans)
-(free plan: 2 users, 3 projects, 3 machine accounts). Your account logins and
-recovery codes live in the regular Bitwarden password manager, same account.
-
-1. Create a Bitwarden account, turn on two-step login, and save the recovery
-   code somewhere offline (printed, or on a USB drive with an encrypted export).
-2. In Secrets Manager create project `ai-lab` and add one secret per variable
-   in `.env.example`, named exactly the same (`GROQ_API_KEY`, ...).
-3. Create a machine account with read access to `ai-lab`; store its access
-   token in your OS keychain (commands at the top of `scripts/up.sh`).
-4. Install the [`bws` CLI](https://bitwarden.com/help/secrets-manager-cli) and
-   set `BWS_PROJECT_ID`.
-
-`./scripts/up.sh` then starts the router with the keys injected as environment
-variables for that one command. Nothing is written to disk. A local `.env`
-still works as a fallback for quick tests, and is git-ignored.
-
-## Quick start (laptop, about 20 minutes)
+### Router quick start (laptop, about 20 minutes)
 
 1. Get free keys: [Groq](https://console.groq.com/keys),
    [Google AI Studio](https://aistudio.google.com/apikey),
@@ -63,31 +125,7 @@ still works as a fallback for quick tests, and is git-ignored.
    virtual key per project (with its own budget). Use those keys in your
    harness, never the master key or provider keys.
 
-## Sample run: does the lab work, and what does it cost?
-
-`harness/bench.py` runs three tasks through the router and prints tokens,
-cached tokens and dollars per step:
-
-1. **Research**: compare providers from given sources, with citations (`lab-research`).
-2. **Coding**: write `parse_duration` plus tests; the script runs the tests (`lab-code`).
-3. **Model switch**: plan on `lab-code`, compact the history into a summary
-   with `lab-cheap`, then continue on `lab-research` and check it still knows
-   the codename, deadline, limits and decisions.
-
-```
-cd harness && pip install -r requirements.txt
-export LAB_KEY=<a virtual key>        # or run it through ./scripts/up.sh
-python bench.py                       # free models only: $0
-python bench.py --frontier            # adds one Claude Sonnet 5.5 review step: a few cents
-```
-
-A `--max-cost` guard (default $0.50) stops a run that goes over.
-`harness/labctx.py` is the portable conversation store the benchmark uses;
-it is the seed of your own harness. `python -m pytest harness/tests` runs its
-unit tests, and `litellm --config harness/tests/mock-config.yaml` gives you a
-free, offline fake router to develop against.
-
-## Moving it to the cloud
+### Moving the router to the cloud
 
 Copy this folder to a small Linux VM (Oracle Cloud Always Free Arm, or a
 ~$5/month VPS), install Docker and [Tailscale](https://tailscale.com), and run

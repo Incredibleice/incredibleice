@@ -1,12 +1,19 @@
 """Lab smoke benchmark: research, coding, and a mid-task model switch.
 
-Runs through the router, mostly on free models, and prints tokens and cost
-for every step. A normal run costs $0; with --frontier about $0.05.
+Runs mostly on free models and prints tokens and cost for every step. A
+normal run costs $0 to a fraction of a cent; with --frontier a few cents.
 
-    pip install -r requirements.txt
-    export LAB_ROUTER=http://localhost:4000/v1 LAB_KEY=sk-...   # a virtual key
-    python bench.py               # free models only
-    python bench.py --frontier    # adds one Claude Sonnet 5.5 review step
+Two backends, same task aliases (lab-cheap, lab-code, ...):
+
+  OpenRouter only (default, simplest):
+    export OPENROUTER_API_KEY=sk-or-...      # or run via ../scripts/up.sh
+    python bench.py
+
+  Your own LiteLLM router (later):
+    export LAB_BACKEND=proxy LAB_ROUTER=http://localhost:4000/v1 LAB_KEY=sk-...
+    python bench.py
+
+Add --frontier for one Claude Sonnet 5.5 review step.
 """
 from __future__ import annotations
 
@@ -30,11 +37,36 @@ RUNS = HERE / "runs"
 
 
 class Lab:
+    """Sends requests for task aliases to OpenRouter or to the LiteLLM proxy."""
+
     def __init__(self, max_cost: float):
-        self.client = OpenAI(base_url=os.environ.get("LAB_ROUTER", "http://localhost:4000/v1"),
-                             api_key=os.environ["LAB_KEY"])
+        self.backend = os.environ.get("LAB_BACKEND", "openrouter")
+        if self.backend == "openrouter":
+            self.client = OpenAI(base_url=os.environ.get("LAB_ROUTER", "https://openrouter.ai/api/v1"),
+                                 api_key=os.environ["OPENROUTER_API_KEY"])
+            models_file = Path(os.environ.get("LAB_MODELS", HERE / "models.openrouter.json"))
+            self.models = {k: v for k, v in json.loads(models_file.read_text()).items() if not k.startswith("_")}
+        elif self.backend == "proxy":
+            self.client = OpenAI(base_url=os.environ.get("LAB_ROUTER", "http://localhost:4000/v1"),
+                                 api_key=os.environ["LAB_KEY"])
+            self.models = {}
+        else:
+            raise SystemExit("LAB_BACKEND must be 'openrouter' or 'proxy'")
         self.log: list[StepLog] = []
         self.max_cost = max_cost
+
+    def request(self, alias: str, messages: list, session_id: str) -> dict:
+        """Turn a task alias into request arguments for the chosen backend."""
+        if self.backend == "proxy":  # the proxy knows the aliases itself
+            return {"model": alias, "messages": messages,
+                    "extra_headers": {"x-litellm-session-id": session_id}}
+        ids = self.models[alias]
+        extra = {"session_id": session_id}           # keeps a task on one provider (warm cache)
+        if len(ids) > 1:
+            extra["models"] = ids                     # OpenRouter tries these in order
+        if ids[0].startswith("anthropic/"):
+            extra["cache_control"] = {"type": "ephemeral"}   # automatic prompt caching
+        return {"model": ids[0], "messages": messages, "extra_body": extra}
 
     @property
     def spent(self) -> float:
@@ -48,9 +80,7 @@ class Lab:
             convo.compact(lambda msgs: self.raw(step + ":compact", "lab-cheap", msgs, convo.session_id))
         started = time.time()
         raw = self.client.chat.completions.with_raw_response.create(
-            model=alias, messages=convo.messages(), max_tokens=max_tokens,
-            extra_headers={"x-litellm-session-id": convo.session_id},
-        )
+            max_tokens=max_tokens, **self.request(alias, convo.messages(), convo.session_id))
         self.log.append(StepLog.from_response(step, alias, raw, started))
         msg = raw.parse().choices[0].message
         convo.add(msg.model_dump())
@@ -60,9 +90,7 @@ class Lab:
         """A one-off call outside the conversation (used for summaries)."""
         started = time.time()
         raw = self.client.chat.completions.with_raw_response.create(
-            model=alias, messages=messages, max_tokens=800,
-            extra_headers={"x-litellm-session-id": session_id + "-aux"},
-        )
+            max_tokens=800, **self.request(alias, messages, session_id + "-aux"))
         self.log.append(StepLog.from_response(step, alias, raw, started))
         return raw.parse().choices[0].message.content or ""
 
@@ -129,7 +157,7 @@ def task_switch(lab: Lab, frontier: bool) -> bool:
     c.add({"role": "user", "content":
            "Without asking me anything: what is the codename, the time limit for 10,000 files, the "
            "deadline, and the fallback when EXIF is missing? Answer in four short lines."})
-    alias = "lab-research"  # a different model family from lab-code
+    alias = "lab-research"  # a different alias, so usually a different model
     reply = lab.ask("switch:3 recall", alias, c, 300).lower()
     checks = {"codename": "blue heron" in reply, "60 s": "60" in reply,
               "march 3": "march 3" in reply or "3 march" in reply, "mtime": "modif" in reply or "mtime" in reply}
@@ -148,7 +176,7 @@ def main() -> None:
     ap.add_argument("--only", choices=["research", "coding", "switch"])
     args = ap.parse_args()
     lab = Lab(args.max_cost)
-    print("Running lab benchmark")
+    print(f"Running lab benchmark via {lab.backend}")
     results = {}
     if args.only in (None, "research"):
         results["research"] = task_research(lab)

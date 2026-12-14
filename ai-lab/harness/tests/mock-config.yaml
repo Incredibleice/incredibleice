@@ -33,6 +33,11 @@ model_list:
     model: openai/mock-frontier
     api_key: x
     mock_response: '- looks fine'
+- model_name: anthropic/claude-sonnet-5.5
+  litellm_params:
+    model: openai/mock-sonnet
+    api_key: x
+    mock_response: '- solid plan'
 router_settings:
   optional_pre_call_checks:
   - session_affinity
