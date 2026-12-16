@@ -1,0 +1,9 @@
+{
+  "name": "AI lab",
+  "short_name": "AI lab",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#14161a",
+  "theme_color": "#14161a",
+  "icons": []
+}

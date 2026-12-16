@@ -1,0 +1,122 @@
+# How the harness works
+
+A "harness" is the program between you and the models. Models are
+stateless: each request must carry everything the model should know. So the
+harness's real job is deciding **what to send, to which model, and what to
+do with the answer**. Everything below is a consequence of that.
+
+```
+ browser / phone          terminal
+   index.html              cli.py
+       \                    /
+        server.py (JSON API, streaming)
+                 |
+             engine.py  ---- tools.py (read-only workspace)
+            /    |     \
+ sessions.py  budget.py  backends.py ---> OpenRouter | LiteLLM proxy | Ollama | mock
+      |
+  context.py (the portable conversation)
+```
+
+Each file has one idea and a docstring at the top explaining it. Suggested
+reading order: `context.py`, `backends.py`, `engine.py`, `server.py`, then `index.html`.
+
+## 1. The conversation belongs to the harness (`context.py`)
+
+If you let a provider keep your chat history, switching models means losing
+it. So we store every turn ourselves in plain OpenAI chat format and drop
+provider-only fields (like a model's private reasoning). Any model can then
+read the history.
+
+The request is laid out stable-first:
+
+```
+[system: instructions + pinned facts]   rarely changes
+[system: summary of older turns]        changes only when we compact
+[recent turns]                          append-only
+```
+
+Providers cache the start of a prompt. Because the start rarely changes,
+repeat requests hit the cache and those tokens cost much less (often 90%
+less for Claude). The "cached" number under each reply shows it working.
+
+**Compaction**: when the request would pass `compact_at_tokens` (24k by
+default), the older turns go to the cheap model with "summarize for another
+AI that will continue". The summary replaces them. Pinned facts sit above
+the summary, so they are never lost. Tool calls and their results are never
+split, because providers reject a result without its call.
+
+## 2. Aliases, not model names (`backends.py`, `models.openrouter.json`)
+
+The UI offers jobs (`lab-cheap`, `lab-code`, `lab-frontier`...), not models.
+`models.openrouter.json` maps each job to a list of model ids. OpenRouter
+tries them in order, so a rate-limited free model falls through to a cheap
+paid one. When a better model ships, you edit one line of JSON.
+
+OpenRouter, a LiteLLM proxy and Ollama all speak the same API, so one class
+(`OpenAICompatible`) covers all three. They differ only in how an alias
+becomes a request (`build_request`). `MockBackend` fakes a model so the
+whole system can be tested for free. `Router` sends `local/...` aliases to
+Ollama and everything else to the cloud backend.
+
+**Streaming**: we ask for the reply in chunks so text appears as it's
+written. Tool calls also arrive in pieces and are glued back together by
+index. The last chunk carries token counts and, on OpenRouter, the cost.
+
+## 3. One turn (`engine.py`)
+
+```
+budget check -> add your message -> compact if needed
+   -> stream model reply -> did it ask for tools?
+        yes: run them, add results, call the model again (max 8 rounds)
+        no:  done -> save session, ledger row per call
+```
+
+The engine yields events (`delta`, `tool`, `usage`, `error`, `done`) and
+never prints. That is why the web UI and terminal share it. On any error,
+the turn is rolled back so the saved conversation never has half a turn.
+
+## 4. Two views of a chat (`sessions.py`)
+
+- `convo`: what the model sees. Shrinks when compacted.
+- `transcript`: what you see. Every message, which model wrote it and what it cost.
+
+Sessions are JSON files in `~/.ailab/sessions`. Open one to see exactly what
+a model is sent. Nothing personal goes in git.
+
+## 5. Budget, in two layers (`budget.py`)
+
+1. **Hard cap at OpenRouter**: the key's $100/month limit. No bug here can spend past it.
+2. **Ledger here**: one line per model call in `~/.ailab/ledger.jsonl`. The UI
+   sums it, and the engine refuses new turns at `LAB_MONTHLY_BUDGET`, so you
+   get a friendly message before the hard wall.
+
+## 6. Tools (`tools.py`)
+
+Tool calling is what turns a chat into an agent: the model replies "call
+`read_file` with `{"path": "notes.md"}`", the harness runs it and sends the
+result back. Today's tools are read-only and locked to one folder, so they
+are safe even with your phone connected. Errors go back to the model as
+text so it can recover.
+
+## 7. The interface (`server.py`, `static/index.html`)
+
+A local web page because it works on the laptop and, via Tailscale, on the
+phone, with no app store and no build step. The API is plain JSON. The
+chat reply streams as one JSON object per line, read with `fetch()`.
+Security defaults: it listens on 127.0.0.1 only, refuses to listen on the
+network without `LAB_UI_TOKEN`, and session ids are checked so a URL can't
+reach other files.
+
+## Where to go next (good learning steps, roughly in order)
+
+1. **Run it on real models** and watch the cached-token numbers on a long chat.
+2. **Smarter routing**: let `lab-cheap` classify each message and pick the alias automatically ("auto" mode).
+3. **More tools**: `web_search` and `fetch_url` for research; then `write_file`
+   and `run_python` in a sandbox (a container or a throwaway folder) for coding,
+   with an "approve this action" prompt in the UI before anything writes.
+4. **Research mode**: a plan, search, read, cite loop with a sources panel.
+5. **Your own router**: run the LiteLLM proxy from the `ai-lab/` folder of your GitHub
+   repo and set `LAB_BACKEND=proxy` to stack free tiers from NVIDIA, Gemini and Groq.
+6. **Evals**: port `bench.py` from that folder to run against this engine, so you
+   can compare models on your own tasks before trusting them.
