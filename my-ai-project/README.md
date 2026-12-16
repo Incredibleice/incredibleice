@@ -39,6 +39,31 @@ For F5 launch buttons and test discovery in VS Code, rename the
 `vscode-setup` folder to `.vscode` once (the installer couldn't write a
 `.vscode` folder directly). Then press **F5** and pick a configuration.
 
+## Desktop icon and start at login
+
+Run this once in the VS Code terminal (no admin needed):
+
+```powershell
+.\install-shortcuts.ps1
+```
+
+You get an **AI Lab** icon on the desktop and in the Start menu, and the lab
+starts quietly in the background every time you sign in to Windows. The icon
+starts the server if it isn't running and opens the page; if it is already
+running, it just opens the page. There is no console window: the server runs
+hidden and logs to `%USERPROFILE%\.ailab\server.log`.
+
+| To... | Do |
+|---|---|
+| Stop the background server | `.\launch.ps1 -Stop` |
+| Pause start-at-login | Task Manager > Startup apps > AI Lab > Disable |
+| Remove all three shortcuts | `.\install-shortcuts.ps1 -Remove` |
+
+The shortcuts run `launch.ps1` with `-ExecutionPolicy Bypass` for that one
+script only, so you don't need to change PowerShell's policy for your whole
+account. The logo is in `assets/` (`logo.svg` is the source, `ai-lab.ico` the
+Windows icon).
+
 ## Use real models (OpenRouter)
 
 1. At [openrouter.ai/keys](https://openrouter.ai/keys) create a key with a
@@ -82,6 +107,7 @@ then appear in the menu. They are never used as a fallback: only when you pick o
 | Code | this folder |
 | Chats | `%USERPROFILE%\.ailab\sessions\*.json` (outside git; open one to see exactly what models get) |
 | Spend ledger | `%USERPROFILE%\.ailab\ledger.jsonl` |
+| Server logs (background mode) | `%USERPROFILE%\.ailab\server.log`, `server.err.log` |
 | Files tools may read | `%USERPROFILE%\.ailab\workspace` (change with `LAB_WORKSPACE`) |
 | Model aliases | `models.openrouter.json` |
 | Keys | Bitwarden only |

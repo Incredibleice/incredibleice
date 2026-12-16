@@ -66,6 +66,13 @@ def create_app(engine: Engine, settings) -> FastAPI:
     def manifest():
         return FileResponse(STATIC / "manifest.webmanifest", media_type="application/manifest+json")
 
+    @app.get("/icon-{size}.png")
+    def icon(size: int):
+        path = STATIC / f"icon-{size}.png"
+        if size not in (192, 256) or not path.exists():
+            raise HTTPException(404)
+        return FileResponse(path, headers={"Cache-Control": "max-age=86400"})
+
     @app.get("/api/state")
     def state():
         return {"backend": settings.backend,

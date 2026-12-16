@@ -44,3 +44,9 @@ def test_bad_session_id(make_client):
     c = make_client()
     assert c.get("/api/sessions/..%2Fetc").status_code == 404
     assert c.get("/api/sessions/nope").status_code == 404
+
+
+def test_icons_served(make_client):
+    c = make_client()
+    assert c.get("/icon-192.png").headers["content-type"] == "image/png"
+    assert c.get("/icon-999.png").status_code == 404
