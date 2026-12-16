@@ -1,0 +1,45 @@
+# Offline test router: every alias returns a canned reply (no keys, no cost).
+model_list:
+- model_name: lab-research
+  litellm_params:
+    model: openai/mock-research
+    api_key: x
+    mock_response: '| Provider | Limit | Caveat |
+
+      |---|---|---|
+
+      | NVIDIA | 40 rpm [S1] | dev only [S1] |
+
+
+      Codename BLUE HERON; 60 seconds; March 3; falls back to file modified time.'
+- model_name: lab-code
+  litellm_params:
+    model: openai/mock-code
+    api_key: x
+    mock_response: "```python\nimport re\ndef parse_duration(s: str) -> int:\n    m = re.fullmatch(r\"(?:(\\d+)h)?(?:(\\d+)m)?(?:(\\d+)s)?\", s or \"\")\n    if not s or not m or not any(m.groups()):\n        raise ValueError(s)\n    h, mi, se = (int(x) if x else 0 for x in m.groups())\n    return h * 3600 + mi * 60 + se\nassert parse_duration(\"1h30m\") == 5400\nassert parse_duration(\"45s\") == 45\nassert parse_duration(\"2h\") == 7200\nassert parse_duration(\"1h2m3s\") == 3723\nfor bad in [\"\", \"5x\", \"h1\"]:\n    try:\n        parse_duration(bad); raise SystemExit(\"no error for \" + bad)\n    except ValueError:\n        pass\nprint(\"ok\")\n```"
+- model_name: lab-cheap
+  litellm_params:
+    model: openai/mock-cheap
+    api_key: x
+    mock_response: '- Codename BLUE HERON
+
+      - 10,000 files in under 60 s
+
+      - Deadline March 3
+
+      - EXIF via Pillow, fallback file modified time'
+- model_name: lab-frontier
+  litellm_params:
+    model: openai/mock-frontier
+    api_key: x
+    mock_response: '- looks fine'
+- model_name: anthropic/claude-sonnet-5.5
+  litellm_params:
+    model: openai/mock-sonnet
+    api_key: x
+    mock_response: '- solid plan'
+router_settings:
+  optional_pre_call_checks:
+  - session_affinity
+general_settings:
+  master_key: sk-test
