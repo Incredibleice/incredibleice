@@ -17,8 +17,8 @@ aliases without touching harness code.
    special build, make a second key with its own limit.
 2. Optional but worth it: buy $10 of credits once. That raises the free
    models from 50 to 1,000 requests a day.
-3. Store the key in Bitwarden as `OPENROUTER_API_KEY` (see Secrets below), or
-   for a quick test just `export OPENROUTER_API_KEY=sk-or-...`.
+3. Store the key in Infisical as `OPENROUTER_API_KEY` (see Secrets below), or
+   for a quick test put `OPENROUTER_API_KEY=...` in `harness/.env` (git-ignored).
 4. Run the sample:
 
    ```
@@ -27,7 +27,7 @@ aliases without touching harness code.
    python bench.py              # free models; --frontier adds a Claude step
    ```
 
-   Or with Bitwarden: `./scripts/up.sh "cd harness && python bench.py"`.
+   `bench.py` finds the key itself (environment, then Infisical, then `.env`).
 
 Aliases live in `harness/models.openrouter.json`. Each alias is a list
 tried in order (OpenRouter's fallback feature): free first, then a cheap
@@ -38,26 +38,65 @@ the same provider and the cache stays warm.
 Any other tool can use the same key: point OpenCode, Aider or Hermes Agent at
 `https://openrouter.ai/api/v1`.
 
-## Secrets: Bitwarden, never files in this repo
+## Secrets: Infisical, never files in this repo
 
-Keys live in [Bitwarden Secrets Manager](https://bitwarden.com/help/secrets-manager-plans)
-(free plan: 2 users, 3 projects, 3 machine accounts). Your account logins and
-recovery codes live in the regular Bitwarden password manager, same account.
+All API keys live in one [Infisical Cloud](https://infisical.com/pricing)
+project (free tier), so the laptop, scripts and later cloud services read the
+same place. Your own logins and recovery codes stay in Bitwarden.
 
-1. Create a Bitwarden account, turn on two-step login, and save the recovery
-   code somewhere offline (printed, or on a USB drive with an encrypted export).
-2. In Secrets Manager create project `ai-lab` and add one secret per variable
-   in `.env.example`, named exactly the same. In OpenRouter mode you only
-   need `OPENROUTER_API_KEY`.
-3. Create a machine account with read access to `ai-lab`; store its access
-   token in your OS keychain (commands at the top of `scripts/up.sh`).
-4. Install the [`bws` CLI](https://bitwarden.com/help/secrets-manager-cli) and
-   set `BWS_PROJECT_ID`.
+`harness/labsecrets.py` looks a key up in this order: the environment, then
+Infisical (REST API, standard library only), then a local `.env`
+(`harness/.env` or `ai-lab/.env`) for offline use. It never prints values.
 
-`./scripts/up.sh <command>` runs any command with the keys injected as
-environment variables for that one command (with no command it starts the
-LiteLLM router). Nothing is written to disk. A local `.env`
-still works as a fallback for quick tests, and is git-ignored.
+**One-time setup (about 15 minutes):**
+
+1. Sign up at [app.infisical.com](https://app.infisical.com), turn on 2FA,
+   and keep the recovery codes in Bitwarden.
+2. Create project **ai-lab**. In environment **Development** (slug `dev`)
+   add `OPENROUTER_API_KEY`. Add `OPENROUTER_MANAGEMENT_KEY` too if you want
+   rotation (below). Later: `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` and so on,
+   named as in `.env.example`.
+3. Organization settings, Access control, **Identities**: create identity
+   `ai-lab-laptop` with **Universal Auth**, create a client secret, and add
+   the identity to project ai-lab with a role that can read and write secrets
+   (write is only needed for rotation).
+4. On the laptop:
+
+   ```
+   pip install keyring
+   python harness/labsecrets.py store-identity   # client id + secret go to Windows Credential Manager
+   setx INFISICAL_PROJECT_ID <project id from Project settings>
+   python harness/labsecrets.py                  # shows where each key comes from, not the value
+   ```
+
+5. Delete any `.env` copies of keys you moved into Infisical.
+
+To run any command with every lab key in its environment (nothing written to
+disk): `python harness/labsecrets.py run -- <command>`, or `./scripts/up.sh <command>`
+(no command starts the LiteLLM router).
+
+### Rotating the OpenRouter key
+
+`harness/rotate_openrouter_key.py` replaces the harness key with a fresh one
+and stores it in Infisical. It is a dry run unless you pass `--apply`.
+
+1. Creates `AI lab harness <date>` with the same budget ($100 limit,
+   monthly reset) and a 120-day expiry.
+2. Checks the new key with OpenRouter's free `GET /api/v1/key`.
+3. Saves it to Infisical as `OPENROUTER_API_KEY` (and its hash as
+   `OPENROUTER_API_KEY_HASH`, so the next run knows which key is current).
+4. Disables the old key (`--delete-old` deletes it). If anything fails before
+   this, the old key keeps working and the new one is removed.
+
+It needs a **management key** ([openrouter.ai/settings/management-keys](https://openrouter.ai/settings/management-keys)),
+stored in Infisical as `OPENROUTER_MANAGEMENT_KEY`. A management key can create
+and delete keys but not call models.
+
+On Windows, `.\scripts\rotate-openrouter-key.ps1` runs a dry run, `-Apply`
+rotates, and `-Schedule` adds a Task Scheduler job that rotates at 9:00 on the
+1st of each month (log in `~\.ailab\rotation.log`). Rotate on the 1st because
+OpenRouter limits are per key: a new key starts at $0 used, so a mid-month
+rotation lets that month go past $100. The script warns when you do.
 
 ## Sample run: does the lab work, and what does it cost?
 
@@ -115,7 +154,7 @@ own virtual key and budget.
    [Google AI Studio](https://aistudio.google.com/apikey),
    [NVIDIA](https://build.nvidia.com) (open any model, "Get API Key"),
    [OpenRouter](https://openrouter.ai/keys); paid: Anthropic and OpenAI.
-   Put them in Bitwarden as above, with `LITELLM_MASTER_KEY`,
+   Put them in Infisical as above, with `LITELLM_MASTER_KEY`,
    `LITELLM_SALT_KEY` (`sk-` + `openssl rand -hex 32`) and `POSTGRES_PASSWORD`.
 2. `./scripts/up.sh ./scripts/list-models.sh` and fix any `VERIFY` model ids
    in `litellm-config.yaml`.

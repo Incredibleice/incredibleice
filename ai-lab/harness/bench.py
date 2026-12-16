@@ -6,7 +6,7 @@ normal run costs $0 to a fraction of a cent; with --frontier a few cents.
 Two backends, same task aliases (lab-cheap, lab-code, ...):
 
   OpenRouter only (default, simplest):
-    export OPENROUTER_API_KEY=sk-or-...      # or run via ../scripts/up.sh
+    # key from Infisical, `infisical run`, the environment, or harness/.env
     python bench.py
 
   Your own LiteLLM router (later):
@@ -31,6 +31,7 @@ from pathlib import Path
 from openai import OpenAI
 
 from labctx import Conversation, StepLog
+from labsecrets import get_secret
 
 HERE = Path(__file__).parent
 RUNS = HERE / "runs"
@@ -43,12 +44,12 @@ class Lab:
         self.backend = os.environ.get("LAB_BACKEND", "openrouter")
         if self.backend == "openrouter":
             self.client = OpenAI(base_url=os.environ.get("LAB_ROUTER", "https://openrouter.ai/api/v1"),
-                                 api_key=os.environ["OPENROUTER_API_KEY"])
+                                 api_key=get_secret("OPENROUTER_API_KEY"))
             models_file = Path(os.environ.get("LAB_MODELS", HERE / "models.openrouter.json"))
             self.models = {k: v for k, v in json.loads(models_file.read_text()).items() if not k.startswith("_")}
         elif self.backend == "proxy":
             self.client = OpenAI(base_url=os.environ.get("LAB_ROUTER", "http://localhost:4000/v1"),
-                                 api_key=os.environ["LAB_KEY"])
+                                 api_key=get_secret("LAB_KEY"))
             self.models = {}
         else:
             raise SystemExit("LAB_BACKEND must be 'openrouter' or 'proxy'")
