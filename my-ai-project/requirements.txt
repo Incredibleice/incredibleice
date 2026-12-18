@@ -1,0 +1,6 @@
+# Pinned on purpose: a new release can't sneak into your lab without you
+# choosing it (PyPI packages have been hijacked before).
+openai==3.68.0
+fastapi==0.168.1
+uvicorn==0.54.0
+pytest==9.1.1

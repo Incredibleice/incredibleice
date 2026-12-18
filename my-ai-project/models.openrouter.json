@@ -1,0 +1,8 @@
+{
+  "_comment": "Task alias -> OpenRouter model ids, tried in order (OpenRouter's `models` fallback). Run `python check_models.py` to confirm every id exists and to list today's free models. Ids other than openrouter/free are best guesses as of Dec 2026.",
+  "lab-cheap":        ["openrouter/free", "openai/gpt-6-luna"],
+  "lab-code":         ["openrouter/free", "anthropic/claude-haiku-5.5"],
+  "lab-research":     ["openrouter/free", "anthropic/claude-haiku-5.5"],
+  "lab-frontier":     ["anthropic/claude-sonnet-5.5", "openai/gpt-6.2-sol"],
+  "lab-frontier-max": ["anthropic/claude-opus-5.5", "anthropic/claude-sonnet-5.5"]
+}
