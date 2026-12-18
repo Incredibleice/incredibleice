@@ -1,4 +1,3 @@
-import datetime as dt
 import sys
 from pathlib import Path
 
@@ -7,11 +6,10 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import labsecrets  # noqa: E402
 from labsecrets import Infisical, SecretError, get_secret  # noqa: E402
-from rotate_openrouter_key import OpenRouterKeys, rotate  # noqa: E402
 
 
 class FakeHttp:
-    """Records calls and answers like Infisical and OpenRouter would."""
+    """Records calls and answers like Infisical would."""
 
     def __init__(self):
         self.calls = []
@@ -59,12 +57,6 @@ class FakeHttp:
         raise AssertionError(url)
 
 
-def seed_old(http, name="AI lab harness"):
-    http.keys["old"] = {"hash": "oldhash1234", "name": name, "label": "sk-or-v1-a...b", "disabled": False,
-                        "limit": 100, "limit_reset": "monthly", "_secret": "sk-old"}
-    http.keys["oldhash1234"] = http.keys.pop("old")
-
-
 @pytest.fixture
 def clean_env(monkeypatch, tmp_path):
     for k in ["OPENROUTER_API_KEY", "INFISICAL_PROJECT_ID", "INFISICAL_CLIENT_ID", "INFISICAL_CLIENT_SECRET"]:
@@ -103,58 +95,6 @@ def test_infisical_set_creates_when_missing_and_bad_login_raises():
     assert [c[0] for c in http.calls if "secrets" in c[1]] == ["PATCH", "POST", "PATCH"]
     with pytest.raises(SecretError, match="login failed"):
         Infisical("proj", "cid", "wrong", http=http).get("A")
-
-
-def test_dry_run_changes_nothing():
-    http = FakeHttp()
-    seed_old(http)
-    out = []
-    rotate(OpenRouterKeys("mgmt", http), vault_for(http), apply=False,
-           today=dt.date(2027, 1, 1), say=out.append)
-    assert len(http.keys) == 1 and not http.vault
-    assert any("Dry run" in line for line in out)
-    assert not any("sk-" in line and "sk-or-v1" not in line for line in out)
-
-
-def test_apply_rotates_stores_and_disables_old():
-    http = FakeHttp()
-    seed_old(http)
-    out = []
-    new_hash = rotate(OpenRouterKeys("mgmt", http), vault_for(http), apply=True,
-                      today=dt.date(2027, 1, 1), say=out.append)
-    new = http.keys[new_hash]
-    assert new["name"] == "AI lab harness 2027-01-01"
-    assert new["limit"] == 100 and new["limit_reset"] == "monthly"
-    create = [c for c in http.calls if c[0] == "POST" and c[1].endswith("/keys")][0][2]
-    assert create["expires_at"] == "2027-05-01T23:59:59Z"
-    assert http.vault == {"OPENROUTER_API_KEY": new["_secret"], "OPENROUTER_API_KEY_HASH": new_hash}
-    assert http.keys["oldhash1234"]["disabled"] is True
-    assert not any(new["_secret"] in line for line in out)
-    # Next rotation finds the current key by the stored hash, even with the dated name.
-    rotate(OpenRouterKeys("mgmt", http), vault_for(http), apply=True, today=dt.date(2027, 2, 1),
-           delete_old=True, say=out.append)
-    assert new_hash not in http.keys and len(http.keys) == 2
-
-
-def test_failed_check_keeps_old_key_and_removes_new():
-    http = FakeHttp()
-    seed_old(http)
-    http.fail_check = True
-    with pytest.raises(RuntimeError):
-        rotate(OpenRouterKeys("mgmt", http), vault_for(http), apply=True,
-               today=dt.date(2027, 1, 1), say=lambda s: None)
-    assert list(http.keys) == ["oldhash1234"] and http.keys["oldhash1234"]["disabled"] is False
-    assert not http.vault
-
-
-def test_apply_without_vault_refuses_and_mid_month_warns():
-    http = FakeHttp()
-    seed_old(http)
-    out = []
-    with pytest.raises(SystemExit):
-        rotate(OpenRouterKeys("mgmt", http), None, apply=True, today=dt.date(2027, 1, 15), say=out.append)
-    assert any("not the 1st" in line for line in out)
-    assert len(http.keys) == 1
 
 
 def test_run_merges_dotenv_vault_and_env(clean_env, monkeypatch):

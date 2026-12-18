@@ -244,7 +244,7 @@ def _main(argv: list) -> int:
         keyring.set_password(KEYRING_SERVICE, "client_secret", getpass.getpass("Client secret (hidden): ").strip())
         print(f"Saved in the OS keychain under service '{KEYRING_SERVICE}'.")
         return 0
-    names = argv or ["OPENROUTER_API_KEY", "OPENROUTER_MANAGEMENT_KEY"]
+    names = argv or ["OPENROUTER_API_KEY", "TAVILY_API_KEY"]
     for n in names:
         print(f"{n}: {where(n)}")
     return 0

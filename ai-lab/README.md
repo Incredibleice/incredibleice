@@ -53,13 +53,11 @@ Infisical (REST API, standard library only), then a local `.env`
 1. Sign up at [app.infisical.com](https://app.infisical.com), turn on 2FA,
    and keep the recovery codes in Bitwarden.
 2. Create project **ai-lab**. In environment **Development** (slug `dev`)
-   add `OPENROUTER_API_KEY`. Add `OPENROUTER_MANAGEMENT_KEY` too if you want
-   rotation (below). Later: `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` and so on,
+   add `OPENROUTER_API_KEY`. Later: `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` and so on,
    named as in `.env.example`.
 3. Organization settings, Access control, **Identities**: create identity
    `ai-lab-laptop` with **Universal Auth**, create a client secret, and add
-   the identity to project ai-lab with a role that can read and write secrets
-   (write is only needed for rotation).
+   the identity to project ai-lab with a role that can read secrets.
 4. On the laptop:
 
    ```
@@ -74,29 +72,6 @@ Infisical (REST API, standard library only), then a local `.env`
 To run any command with every lab key in its environment (nothing written to
 disk): `python harness/labsecrets.py run -- <command>`, or `./scripts/up.sh <command>`
 (no command starts the LiteLLM router).
-
-### Rotating the OpenRouter key
-
-`harness/rotate_openrouter_key.py` replaces the harness key with a fresh one
-and stores it in Infisical. It is a dry run unless you pass `--apply`.
-
-1. Creates `AI lab harness <date>` with the same budget ($100 limit,
-   monthly reset) and a 120-day expiry.
-2. Checks the new key with OpenRouter's free `GET /api/v1/key`.
-3. Saves it to Infisical as `OPENROUTER_API_KEY` (and its hash as
-   `OPENROUTER_API_KEY_HASH`, so the next run knows which key is current).
-4. Disables the old key (`--delete-old` deletes it). If anything fails before
-   this, the old key keeps working and the new one is removed.
-
-It needs a **management key** ([openrouter.ai/settings/management-keys](https://openrouter.ai/settings/management-keys)),
-stored in Infisical as `OPENROUTER_MANAGEMENT_KEY`. A management key can create
-and delete keys but not call models.
-
-On Windows, `.\scripts\rotate-openrouter-key.ps1` runs a dry run, `-Apply`
-rotates, and `-Schedule` adds a Task Scheduler job that rotates at 9:00 on the
-1st of each month (log in `~\.ailab\rotation.log`). Rotate on the 1st because
-OpenRouter limits are per key: a new key starts at $0 used, so a mid-month
-rotation lets that month go past $100. The script warns when you do.
 
 ## Sample run: does the lab work, and what does it cost?
 
