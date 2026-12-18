@@ -14,7 +14,8 @@ What you get today:
   facts survive it, Claude requests use prompt caching, and every reply shows its
   tokens in, cached and out, and its dollar cost.
 - **Budget**: a monthly ledger with a guard (default $100), plus the remaining limit on your OpenRouter key.
-- **Tools**, chosen per chat (off by default):
+- **Tools**, per chat. *Auto* (the default) lets the model decide: it searches the web when a question needs current facts, and runs code only when your message asks it to run or test something. Or pick a level yourself:
+  - *Off*: plain chat.
   - *Research*: web search, read web pages, read files in your workspace folder.
   - *Sandbox*: also write files and run Python and pytest there, for code review and testing.
 - **Terminal chat** on the same engine: `python -m lab chat`.
@@ -66,18 +67,34 @@ script only, so you don't need to change PowerShell's policy for your whole
 account. The logo is in `assets/` (`logo.svg` is the source, `ai-lab.ico` the
 Windows icon).
 
+## Keys: Infisical, with .env as the fallback
+
+The lab reads `OPENROUTER_API_KEY` and `TAVILY_API_KEY` through
+`labsecrets.py`, in this order: the environment, then Infisical (project
+ai-lab, environment dev), then `.env` in this folder. The launchers inject
+the keys into the lab process only; nothing is written to disk.
+
+One-time setup: run `.\setup-infisical.ps1` and paste the project ID, the
+`ai-lab-laptop` client ID and its client secret. The client ID and secret go
+into Windows Credential Manager. Check where each key comes from at any time
+(values are never shown):
+
+```powershell
+.\.venv\Scripts\python labsecrets.py OPENROUTER_API_KEY TAVILY_API_KEY
+```
+
+Once both say `infisical`, you can delete the keys from `.env`.
+
 ## Use real models (OpenRouter)
 
 1. At [openrouter.ai/keys](https://openrouter.ai/keys) create a key with a
    **$100 credit limit, monthly reset**. That is your hard budget cap.
-2. Put it in Bitwarden Secrets Manager as `OPENROUTER_API_KEY` in your
-   `ai-lab` project, then set `BWS_ACCESS_TOKEN` and `BWS_PROJECT_ID` in your
-   Windows user environment.
-3. `.\start.ps1`. The key is injected for that one process; nothing is written to disk.
+2. Put it in Infisical as `OPENROUTER_API_KEY` (see Keys above).
+3. `.\start.ps1` (or the desktop icon).
 4. Once: `.\.venv\Scripts\python check_models.py` checks every model id in
    `models.openrouter.json` against OpenRouter's live list. Fix any it flags.
 
-Quick test without Bitwarden: copy `.env.example` to `.env`, paste the key,
+Quick test without Infisical: copy `.env.example` to `.env`, paste the key,
 run `.\start.ps1`. `.env` is git-ignored.
 
 ## Use it from your phone
@@ -98,10 +115,11 @@ devices can reach it; nothing is exposed to the internet.
 
 ## Web search and the sandbox folder
 
-Pick a tool level in the side menu (or `/tools research` in the terminal):
+New chats use **Auto**. Pick another level in the side menu to override it (or `/tools research` in the terminal):
 
 | Level | The model can |
 |---|---|
+| Auto (default) | everything below, chosen by the model. `run_python` and `run_pytest` are offered only when your message says run, test or execute, so a web page can't talk the model into running code |
 | Off | only talk |
 | Research | `web_search`, `fetch_url` (public pages only), `list_files`, `read_file` |
 | Sandbox | all of that, plus `write_file`, `run_python`, `run_pytest` |
@@ -173,4 +191,4 @@ then appear in the menu. They are never used as a fallback: only when you pick o
 | Server logs (background mode) | `%USERPROFILE%\.ailab\server.log`, `server.err.log` |
 | Tool workspace (sandbox) | `Desktop\harness` (change with `LAB_WORKSPACE`) |
 | Model aliases | `models.openrouter.json` |
-| Keys | Bitwarden only |
+| Keys | Infisical (project ai-lab, env dev); `.env` fallback |

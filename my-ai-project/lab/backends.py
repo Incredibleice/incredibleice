@@ -211,8 +211,9 @@ class Router:
             main = MockBackend()
         elif s.backend == "openrouter":
             if not s.api_key:
-                raise SystemExit("OPENROUTER_API_KEY is not set. Run through Bitwarden "
-                                 "(bws run -- python -m lab serve) or set LAB_BACKEND=mock to try the UI.")
+                raise SystemExit("OPENROUTER_API_KEY is not set. Start through labsecrets "
+                                 "(python labsecrets.py run -- python -m lab serve), which reads Infisical "
+                                 "and .env, or set LAB_BACKEND=mock to try the UI.")
             from .routing import RouteConfig
             main = OpenAICompatible("openrouter", s.router_url, s.api_key, load_aliases(s.models_file),
                                     RouteConfig.load(s.routes_file).auto_allowed)

@@ -36,7 +36,7 @@ class Session:
     convo: Conversation
     alias: str
     title: str = "New chat"
-    tools: str = "off"            # off | research | sandbox (see tools.py)
+    tools: str = "auto"           # auto | off | research | sandbox (see tools.py)
     routing: str = "manual"       # manual | openrouter | rules | arch (see routing.py)
     steps: list[dict[str, Any]] = field(default_factory=list)   # Usage rows
     transcript: list[dict[str, Any]] = field(default_factory=list)

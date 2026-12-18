@@ -120,3 +120,19 @@ def test_provider_limit_becomes_a_clear_message(tmp_path, monkeypatch):
     monkeypatch.setattr(tools_mod, "search_tavily", over)
     out = Toolbox(tmp_path / "ws", {"tavily": "k"}).web_search("x")
     assert "paused" in out and "432" in out
+
+
+def test_auto_offers_search_but_runs_code_only_when_asked(box):
+    names = lambda text: [d["function"]["name"] for d in box.definitions("auto", text)]
+    assert "web_search" in names("what's the weather in Boston?")
+    assert "write_file" in names("draft a script")
+    assert "run_python" not in names("what's the latest Python release?")
+    assert "run_python" in names("write add.py and run it")
+    assert "run_pytest" in names("please test my code")
+    refused = box.run("run_python", json.dumps({"path": "x.py"}), "auto", "summarize this page")
+    assert "go-ahead" in refused
+    assert box.guidance("auto") and box.guidance("research") is None
+
+
+def test_new_chats_default_to_auto():
+    assert Session(convo=None, alias="lab-cheap").tools == "auto"

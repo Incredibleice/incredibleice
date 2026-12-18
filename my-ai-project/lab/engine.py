@@ -117,10 +117,14 @@ class Engine:
                 show({"role": "event", "text": f"Older turns compacted into a ~{event['summary_tokens']}-token summary."})
                 yield event
 
-            tools = self.toolbox.definitions(session.tools)
+            tools = self.toolbox.definitions(session.tools, text)
+            guidance = self.toolbox.guidance(session.tools) if tools else None
             for round_no in range(MAX_TOOL_ROUNDS):
                 reply, calls, used = [], [], None
-                for kind, value in backend.stream(alias, convo.messages(), convo.session_id,
+                messages = convo.messages()
+                if guidance:     # right after the first system message, so the cached prefix stays stable
+                    messages = messages[:1] + [{"role": "system", "content": guidance}] + messages[1:]
+                for kind, value in backend.stream(alias, messages, convo.session_id,
                                                   tools, self.max_tokens):
                     if kind == "text":
                         reply.append(value)
@@ -143,7 +147,7 @@ class Engine:
                 if not calls:
                     break
                 for c in calls:
-                    result = self.toolbox.run(c.name, c.arguments, session.tools)
+                    result = self.toolbox.run(c.name, c.arguments, session.tools, text)
                     convo.add({"role": "tool", "tool_call_id": c.id, "content": result})
                     show({"role": "tool", "name": c.name, "args": c.arguments, "result": result[:2000]})
                     yield {"type": "tool", "name": c.name, "args": c.arguments, "result": result[:2000]}

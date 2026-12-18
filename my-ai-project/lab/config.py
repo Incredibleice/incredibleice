@@ -2,7 +2,7 @@
 
 Everything that differs between your laptop, a cloud VM and a test run is an
 environment variable, so the code never changes and secrets never touch the
-repo (Bitwarden injects them: bws run -- python -m lab serve).
+repo (labsecrets.py injects them from Infisical: python labsecrets.py run -- python -m lab serve).
 """
 from __future__ import annotations
 
