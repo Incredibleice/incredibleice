@@ -4,3 +4,4 @@ openai==3.68.0
 fastapi==0.168.1
 uvicorn==0.54.0
 pytest==9.1.1
+keyring==25.7.0      # keeps the Infisical client secret in Windows Credential Manager

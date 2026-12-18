@@ -40,20 +40,15 @@ if (-not (Test-Lab)) {
     $hidden = @{ WindowStyle = "Hidden"; WorkingDirectory = $PSScriptRoot;
                  RedirectStandardOutput = $out; RedirectStandardError = $err }
 
-    if ((Get-Command bws -ErrorAction SilentlyContinue) -and $env:BWS_ACCESS_TOKEN -and $env:BWS_PROJECT_ID) {
-        # Keys from Bitwarden, injected into this one process. Nothing on disk.
-        Start-Process bws -ArgumentList @("run", "--project-id", $env:BWS_PROJECT_ID, "--", "$py -m lab serve") @hidden
+    # Keys: labsecrets.py injects them into this one process, from Infisical
+    # (if set up with setup-infisical.ps1), with .env as the fallback.
+    # Nothing is written to disk.
+    $source = (& $py labsecrets.py OPENROUTER_API_KEY) -replace '^OPENROUTER_API_KEY: ', ''
+    if ($source -eq "missing" -and -not $env:LAB_BACKEND) {
+        $env:LAB_BACKEND = "mock"        # no key yet: still opens, on the free fake model
     }
-    else {
-        if (Test-Path .env) {            # quick-test fallback; .env is git-ignored
-            Get-Content .env | Where-Object { $_ -match '^\s*([A-Z_]+)\s*=\s*(.+)$' } |
-                ForEach-Object { [Environment]::SetEnvironmentVariable($Matches[1], $Matches[2].Trim()) }
-        }
-        if (-not $env:OPENROUTER_API_KEY -and -not $env:LAB_BACKEND) {
-            $env:LAB_BACKEND = "mock"    # no key yet: still opens, on the free fake model
-        }
-        Start-Process $py -ArgumentList @("-m", "lab", "serve") @hidden
-    }
+    Set-Content (Join-Path $home_ "key-source.txt") "OPENROUTER_API_KEY from: $source"
+    Start-Process $py -ArgumentList @("labsecrets.py", "run", "--", $py, "-m", "lab", "serve") @hidden
 
     # Wait for it to answer (the first start after a reboot can take a few seconds).
     $deadline = (Get-Date).AddSeconds(30)
