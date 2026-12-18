@@ -1,0 +1,20 @@
+{
+  "_comment": "Routes for the local routers (rules and Arch-Router). Each route is a kind of request; 'alias' is which model alias handles it. Arch-Router reads the descriptions, so write them the way you'd explain the route to a person. Change aliases freely: no retraining needed.",
+  "default_alias": "lab-cheap",
+  "routes": [
+    {"name": "quick_question",  "alias": "lab-cheap",
+     "description": "Short factual questions, definitions, chit-chat, quick rewrites or summaries of short text"},
+    {"name": "code_generation", "alias": "lab-code",
+     "description": "Writing new code, functions, scripts, tests or boilerplate, and refactoring existing code"},
+    {"name": "debugging",       "alias": "lab-code",
+     "description": "Finding and fixing errors, exceptions, failing tests or broken behaviour in code"},
+    {"name": "research",        "alias": "lab-research",
+     "description": "Researching a topic, comparing options or sources, reading long documents, finding recent information with citations"},
+    {"name": "hard_reasoning",  "alias": "lab-frontier",
+     "description": "Complex system or architecture design, multi-step planning, difficult math or logic, careful reviews where mistakes are costly"}
+  ],
+  "openrouter_auto": {
+    "_comment": "Models OpenRouter's Auto Router may choose from. Wildcards allowed. Opus is left out on purpose to protect the budget.",
+    "allowed_models": ["anthropic/claude-haiku-*", "anthropic/claude-sonnet-*", "google/gemini-*-flash*", "openai/gpt-*-mini*"]
+  }
+}

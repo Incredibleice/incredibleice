@@ -2,17 +2,19 @@
 
     run_turn(session, text, alias)
       1. budget check          refuse early if this month is at the limit
-      2. add your message      to the portable conversation
-      3. compact if needed     old turns -> short summary, by the cheap model
-      4. call the model        stream text back as it arrives
-      5. tool loop             if the model asked for tools, run them, go to 4
-      6. save                  session file + ledger row per model call
+      2. route                 manual pick, OpenRouter auto, or a local classifier (routing.py)
+      3. add your message      to the portable conversation
+      4. compact if needed     old turns -> short summary, by the cheap model
+      5. call the model        stream text back as it arrives
+      6. tool loop             if the model asked for tools, run them, go to 5
+      7. save                  session file, ledger row per call, routing log row per turn
 
 It yields small dict "events" instead of printing, so the web UI and the
 terminal UI can show the same turn in their own way:
 
     {"type": "delta", "text": "..."}          a piece of the reply
     {"type": "tool", "name", "args", "result"}
+    {"type": "route", mode, alias, route, reason, router_ms}
     {"type": "compacted", "summary_tokens"}
     {"type": "usage", ...Usage fields}
     {"type": "error", "message"}
@@ -28,7 +30,9 @@ from typing import Any, Iterator
 
 from .backends import Router, Usage
 from .budget import BudgetExceeded, Ledger
+from .config import PROJECT_DIR
 from .context import estimate_tokens
+from .routing import AUTO_ALIAS, ModelRouter, RouteConfig, RoutingLog
 from .sessions import Session, SessionStore
 from .tools import Toolbox
 
@@ -38,8 +42,11 @@ SUMMARY_ALIAS = "lab-cheap"  # compaction is boring work: use the cheapest model
 
 class Engine:
     def __init__(self, router: Router, store: SessionStore, ledger: Ledger, toolbox: Toolbox,
+                 model_router: ModelRouter | None = None, routing_log: RoutingLog | None = None,
                  max_tokens: int = 4000):
         self.router, self.store, self.ledger, self.toolbox = router, store, ledger, toolbox
+        self.model_router = model_router or ModelRouter(RouteConfig.load(PROJECT_DIR / "routes.json"))
+        self.routing_log = routing_log or RoutingLog(store.dir.parent)
         self.max_tokens = max_tokens
 
     # ---- helpers -------------------------------------------------------------
@@ -83,12 +90,22 @@ class Engine:
         convo = session.convo
         turns_before, shown_before = len(convo.turns), len(session.transcript)
         show = session.transcript.append
+        turn_usage: list[dict[str, Any]] = []
         try:
             self.ledger.check()
+            decision = self.model_router.decide(session.routing, alias, convo.turns, text)
+            if decision.mode == "manual":
+                if alias != session.alias and convo.turns:
+                    show({"role": "event", "text": f"Switched to {alias}. It gets the same history."})
+                session.alias = alias           # remember your manual pick
+            else:
+                label = "OpenRouter auto" if decision.alias == AUTO_ALIAS else decision.alias
+                show({"role": "event", "text": f"Routed to {label}"
+                      + (f" ({decision.route})" if decision.route else "")
+                      + f" by {decision.mode} in {decision.router_ms:.0f} ms: {decision.reason}"})
+                yield {"type": "route", **decision.to_dict()}
+            alias = decision.alias
             backend = self.router.backend_for(alias)
-            if alias != session.alias and convo.turns:
-                show({"role": "event", "text": f"Switched to {alias}. It gets the same history."})
-            session.alias = alias
             if session.title == "New chat":
                 session.title = text.strip().splitlines()[0][:60] or "New chat"
             convo.add({"role": "user", "content": text})
@@ -112,6 +129,7 @@ class Engine:
                         calls.append(value)
                     elif kind == "usage":
                         used = self._record(session, "chat" if round_no == 0 else "tool-round", value)
+                        turn_usage.append(used)
                         yield {"type": "usage", **used}
 
                 message: dict[str, Any] = {"role": "assistant", "content": "".join(reply) or None}
@@ -131,6 +149,7 @@ class Engine:
                     yield {"type": "tool", "name": c.name, "args": c.arguments, "result": result[:2000]}
             else:
                 yield {"type": "error", "message": f"Stopped after {MAX_TOOL_ROUNDS} tool rounds."}
+            self._log_route(session, decision, turn_usage)
         except (BudgetExceeded, ValueError) as e:
             del convo.turns[turns_before:]       # nothing half-done is kept
             del session.transcript[shown_before:]
@@ -143,9 +162,22 @@ class Engine:
         self.store.save(session)
         yield {"type": "done", "session": self.session_view(session)}
 
+    def _log_route(self, session: Session, decision, usage: list[dict[str, Any]]) -> None:
+        """One row per turn: what was decided, what answered, what it cost."""
+        self.routing_log.record({
+            "session": session.id, "mode": decision.mode, "route": decision.route,
+            "alias": decision.alias, "model": usage[-1]["model"] if usage else "",
+            "router_ms": decision.router_ms, "fallback": decision.fallback, "tools": session.tools,
+            "calls": len(usage),
+            "prompt_tokens": sum(u["prompt_tokens"] for u in usage),
+            "completion_tokens": sum(u["completion_tokens"] for u in usage),
+            "cost_usd": round(sum(u["cost_usd"] for u in usage), 6),
+            "reply_s": round(sum(u["seconds"] for u in usage), 2),
+        })
+
     # ---- what the UIs show --------------------------------------------------------
     def session_view(self, s: Session) -> dict[str, Any]:
-        return {**s.summary_row(), "tools": s.tools,
+        return {**s.summary_row(), "tools": s.tools, "routing": s.routing,
                 "pinned": s.convo.pinned, "summary": s.convo.summary,
                 "transcript": s.transcript, "steps": s.steps,
                 "context_tokens": s.context_tokens(),

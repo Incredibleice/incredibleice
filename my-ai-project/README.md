@@ -106,10 +106,14 @@ Pick a tool level in the side menu (or `/tools research` in the terminal):
 | Research | `web_search`, `fetch_url` (public pages only), `list_files`, `read_file` |
 | Sandbox | all of that, plus `write_file`, `run_python`, `run_pytest` |
 
-**Web search** needs one free key. Sign up at [tavily.com](https://tavily.com)
-(1,000 searches a month free) and add `TAVILY_API_KEY` to your secrets next
-to the OpenRouter key. `BRAVE_API_KEY` works too. Without a key, the model
-is told search isn't set up and carries on.
+**Web search** needs a Tavily key: add `TAVILY_API_KEY` to your secrets next
+to the OpenRouter key (`BRAVE_API_KEY` works too). Searches use basic depth,
+1 credit each. The side menu counts this month's searches against your plan
+credits (`LAB_SEARCH_MONTHLY_LIMIT`, default 1,500). Past that, Tavily's
+pay-as-you-go runs up to the cap you set in its dashboard. When Tavily
+refuses at the cap, the model gets a plain "search is paused until the 1st"
+message instead of an error. Set `LAB_SEARCH_HARD_STOP=1` to stop at the plan
+credits instead.
 
 **The workspace** is the `harness` folder on your Desktop. The lab finds the
 real Desktop even when OneDrive has moved it, and creates the folder if it's
@@ -121,6 +125,37 @@ To be honest about "sandbox": it's a working folder, not a locked box.
 Python the model writes runs as your Windows user. That suits code review and
 tests you're watching. For code you don't trust, the next step is Windows
 Sandbox or a container (see ARCHITECTURE.md).
+
+## Routing: who picks the model
+
+In the side menu, **Routing** sets who chooses the model for each message:
+
+| Mode | Who decides | Cost of deciding |
+|---|---|---|
+| Manual | you, with the model menu | nothing |
+| OpenRouter auto | OpenRouter's Auto Router, limited to the models in `routes.json` | nothing extra; you pay the model it picks |
+| Local: keyword rules | ~10 lines of rules in `lab/routing.py` | free, under 1 ms |
+| Local: Arch-Router | Arch-Router-1.5B running on your laptop through Ollama | free, about 0.5 to 2 s of CPU |
+
+The two local modes pick a *route* (quick question, code, debugging,
+research, hard reasoning), and `routes.json` maps each route to an alias.
+Edit the descriptions or the aliases there; nothing needs retraining.
+
+Every turn is logged to `%USERPROFILE%\.ailab\routing.jsonl` with the mode,
+route, model, tokens, cost and timing. **Compare modes** in the menu (or
+`/stats` in the terminal) shows the averages side by side.
+
+**Setting up Arch-Router** (already done on your laptop):
+
+```powershell
+winget install Ollama.Ollama
+ollama pull hf.co/katanemo/Arch-Router-1.5B.gguf:Q4_K_M     # about 1 GB, from Hugging Face
+```
+
+Ollama runs in the background on port 11434. If it isn't running, the
+Arch-Router mode quietly falls back to the rules and marks the turn as a
+fallback in the log. The model's license (Katanemo research license) covers
+personal and research use.
 
 ## Local models (experiments only)
 

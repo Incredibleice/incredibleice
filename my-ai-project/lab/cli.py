@@ -5,6 +5,8 @@ Commands inside the chat:
     /pin TEXT       pin a fact that survives compaction
     /compact        summarize older turns now
     /tools LEVEL    off | research (web + read files) | sandbox (also write + run code)
+    /route MODE     manual | openrouter | rules | arch   (who picks the model)
+    /stats          compare routing modes
     /cost           spend for this session and this month
     /quit
 """
@@ -50,6 +52,15 @@ def run_chat(engine: Engine, alias: str | None, session_id: str | None) -> None:
                     s.tools = arg.strip()
                     engine.store.save(s)
                 print(f"Tools: {s.tools} (workspace: {engine.toolbox.root}; levels: {', '.join(LEVELS)})")
+            elif cmd == "route":
+                if arg.strip() in engine.model_router.modes():
+                    s.routing = arg.strip()
+                    engine.store.save(s)
+                print(f"Routing: {s.routing} (available: {', '.join(engine.model_router.modes())})")
+            elif cmd == "stats":
+                for row in engine.routing_log.stats():
+                    print(f"{row['mode']:10} {row['turns']:4} turns  avg ${row['avg_cost_usd']:.5f}  "
+                          f"router {row['avg_router_ms']:.0f} ms  reply {row['avg_reply_s']:.1f}s  {row['models']}")
             elif cmd == "cost":
                 print(f"Session ${s.cost_usd:.4f}   this month ${engine.ledger.month_total():.4f} "
                       f"of ${engine.ledger.monthly_budget:.0f}   context ~{s.context_tokens()} tokens")
@@ -63,6 +74,8 @@ def run_chat(engine: Engine, alias: str | None, session_id: str | None) -> None:
                 print(e["text"], end="", flush=True)
             elif e["type"] == "tool":
                 print(f"\n  [tool {e['name']}({e['args']})]", flush=True)
+            elif e["type"] == "route":
+                print(f"[{e['mode']} -> {e['alias']} {e['route']} {e['router_ms']:.0f} ms] ", end="", flush=True)
             elif e["type"] == "compacted":
                 print("\n  [older turns compacted into a summary]")
             elif e["type"] == "usage":

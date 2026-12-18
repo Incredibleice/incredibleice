@@ -37,6 +37,7 @@ class Session:
     alias: str
     title: str = "New chat"
     tools: str = "off"            # off | research | sandbox (see tools.py)
+    routing: str = "manual"       # manual | openrouter | rules | arch (see routing.py)
     steps: list[dict[str, Any]] = field(default_factory=list)   # Usage rows
     transcript: list[dict[str, Any]] = field(default_factory=list)
     id: str = field(default_factory=lambda: uuid.uuid4().hex[:12])
@@ -57,7 +58,7 @@ class Session:
 
     def to_dict(self) -> dict[str, Any]:
         return {"id": self.id, "title": self.title, "alias": self.alias,
-                "tools": self.tools, "created": self.created,
+                "tools": self.tools, "routing": self.routing, "created": self.created,
                 "updated": self.updated, "steps": self.steps,
                 "transcript": self.transcript, "convo": self.convo.__dict__}
 

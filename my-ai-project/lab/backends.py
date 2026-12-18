@@ -21,6 +21,7 @@ from dataclasses import dataclass, asdict
 from typing import Any, Iterator
 
 from .context import SUMMARY_PROMPT, estimate_tokens
+from .routing import AUTO_ALIAS
 
 
 @dataclass
@@ -57,10 +58,11 @@ class OpenAICompatible:
     """
 
     def __init__(self, kind: str, base_url: str, api_key: str | None,
-                 alias_map: dict[str, list[str]] | None = None):
+                 alias_map: dict[str, list[str]] | None = None, auto_allowed: list[str] | None = None):
         from openai import OpenAI   # imported here so the mock backend needs no SDK
         self.kind = kind
         self.alias_map = alias_map or {}
+        self.auto_allowed = auto_allowed or []     # for OpenRouter's Auto Router
         self.client = OpenAI(base_url=base_url, api_key=api_key or "none", timeout=120)
         self._listed: list[str] | None = None
 
@@ -82,7 +84,13 @@ class OpenAICompatible:
         req: dict[str, Any] = {"messages": messages, "max_tokens": max_tokens}
         if tools:
             req["tools"] = tools
-        if self.kind == "openrouter":
+        if self.kind == "openrouter" and alias == AUTO_ALIAS:
+            # OpenRouter's Auto Router picks the model; the plugin limits its choices.
+            extra = {"session_id": session_id, "usage": {"include": True}}
+            if self.auto_allowed:
+                extra["plugins"] = [{"id": "auto-router", "allowed_models": self.auto_allowed}]
+            req.update(model=AUTO_ALIAS, extra_body=extra)
+        elif self.kind == "openrouter":
             ids = self.alias_map[alias]
             extra: dict[str, Any] = {"session_id": session_id, "usage": {"include": True}}
             if len(ids) > 1:
@@ -164,7 +172,7 @@ class MockBackend:
         return None
 
     def stream(self, alias, messages, session_id, tools=None, max_tokens=4000):
-        model = self.ALIASES.get(alias, alias)
+        model = self.ALIASES.get(alias, "mock/auto-picked-code" if alias == AUTO_ALIAS else alias)
         last = messages[-1]
         if messages[0]["content"].startswith(SUMMARY_PROMPT[:40]):
             reply = "- (mock summary of %d earlier messages)" % len(json.loads(last["content"]))
@@ -205,7 +213,9 @@ class Router:
             if not s.api_key:
                 raise SystemExit("OPENROUTER_API_KEY is not set. Run through Bitwarden "
                                  "(bws run -- python -m lab serve) or set LAB_BACKEND=mock to try the UI.")
-            main = OpenAICompatible("openrouter", s.router_url, s.api_key, load_aliases(s.models_file))
+            from .routing import RouteConfig
+            main = OpenAICompatible("openrouter", s.router_url, s.api_key, load_aliases(s.models_file),
+                                    RouteConfig.load(s.routes_file).auto_allowed)
         elif s.backend == "proxy":
             main = OpenAICompatible("proxy", s.router_url, s.api_key)
         else:

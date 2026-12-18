@@ -12,6 +12,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 PROJECT_DIR = Path(__file__).resolve().parent.parent
+# Arch-Router-1.5B, 4-bit (about 1 GB), pulled by Ollama straight from Hugging Face.
+ARCH_ROUTER_MODEL = "hf.co/katanemo/Arch-Router-1.5B.gguf:Q4_K_M"
 
 
 @dataclass
@@ -25,8 +27,13 @@ class Settings:
     ollama_url: str | None  # set to enable local/<model> aliases (experiments only)
     monthly_budget: float   # local guard; the real cap is the OpenRouter key limit
     ui_token: str | None    # required when the web UI listens beyond localhost
+    routes_file: Path       # routes.json: routes -> aliases, OpenRouter auto allow-list
+    classifier_url: str     # Ollama endpoint for the local Arch-Router classifier
+    classifier_model: str   # the Ollama model name of the classifier
     tavily_key: str | None  # web search (free 1,000/month at tavily.com)
     brave_key: str | None   # web search alternative
+    search_monthly_limit: int  # plan credits a month (shown in the UI)
+    search_hard_stop: bool     # stop at the plan credits instead of using pay-as-you-go
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -45,8 +52,13 @@ class Settings:
             ollama_url=os.environ.get("LAB_OLLAMA_URL") or None,
             monthly_budget=float(os.environ.get("LAB_MONTHLY_BUDGET", "100")),
             ui_token=os.environ.get("LAB_UI_TOKEN") or None,
+            routes_file=Path(os.environ.get("LAB_ROUTES", PROJECT_DIR / "routes.json")),
+            classifier_url=os.environ.get("LAB_CLASSIFIER_URL", "http://localhost:11434/v1"),
+            classifier_model=os.environ.get("LAB_CLASSIFIER_MODEL", ARCH_ROUTER_MODEL),
             tavily_key=os.environ.get("TAVILY_API_KEY") or None,
             brave_key=os.environ.get("BRAVE_API_KEY") or None,
+            search_monthly_limit=int(os.environ.get("LAB_SEARCH_MONTHLY_LIMIT", "1500")),
+            search_hard_stop=os.environ.get("LAB_SEARCH_HARD_STOP", "") in ("1", "true", "yes"),
         )
 
 

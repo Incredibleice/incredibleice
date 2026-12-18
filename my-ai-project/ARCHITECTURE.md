@@ -122,7 +122,40 @@ What it isn't: an isolated sandbox. Code runs as your Windows user. Real
 isolation means running it somewhere else: Windows Sandbox, a Docker
 container, or a throwaway cloud VM. That's a good later step.
 
-## 7. The interface (`server.py`, `static/index.html`)
+## 7. Routing (`routing.py`, `routes.json`)
+
+A router answers one question per message: which model should handle this?
+Get it right and most messages go to cheap models while hard ones still get
+a strong model. There are four modes so you can compare them:
+
+- **manual**: you choose. The baseline for quality.
+- **openrouter**: send `openrouter/auto` with an `auto-router` plugin that
+  lists the models it may pick. OpenRouter classifies the prompt on their
+  side. The `model` field of the reply tells you what it chose.
+- **rules**: a handful of regular expressions. Read `RULES` in routing.py:
+  it shows exactly what any router must work out from the text.
+- **arch**: Arch-Router-1.5B, a 1.5-billion-parameter model fine-tuned only
+  to pick routes. It runs on your CPU through Ollama, 4-bit quantized (GGUF
+  Q4_K_M, about 1 GB of RAM). We send it the route names with descriptions
+  and the last few messages, in the exact prompt format it was trained on,
+  and it answers `{"route": "debugging"}`.
+
+The local modes choose a **route**, not a model. `routes.json` maps routes
+to aliases, and `models.openrouter.json` maps aliases to models. Three small
+layers, each changeable on its own: describe your work, decide the policy,
+pick the vendors.
+
+If Arch-Router fails (Ollama off, model not pulled, an odd reply), the
+rules decide and the turn is marked `fallback`, so a broken classifier
+never stops a chat.
+
+**Measuring**: `RoutingLog` writes one line per turn to `routing.jsonl`
+(mode, route, model, tokens, cost, router time, reply time). The "Compare
+modes" button averages it per mode. A good experiment: ask the same 20
+questions under each mode, then compare cost against how good the answers
+were.
+
+## 8. The interface (`server.py`, `static/index.html`)
 
 A local web page because it works on the laptop and, via Tailscale, on the
 phone, with no app store and no build step. The API is plain JSON. The
@@ -134,7 +167,9 @@ reach other files.
 ## Where to go next (good learning steps, roughly in order)
 
 1. **Run it on real models** and watch the cached-token numbers on a long chat.
-2. **Smarter routing**: let `lab-cheap` classify each message and pick the alias automatically ("auto" mode).
+2. **Tune the router**: build a small test set of your own prompts with the
+   route you'd want, score rules against Arch-Router, and improve the route
+   descriptions in `routes.json` until the scores stop climbing.
 3. **Safer coding tools**: an "approve this action" prompt in the UI before
    `write_file` or `run_python`, then real isolation (Windows Sandbox or Docker).
 4. **Research mode**: a plan, search, read, cite loop with a sources panel.

@@ -12,17 +12,25 @@ from .backends import Router
 from .budget import Ledger
 from .config import Settings
 from .engine import Engine
+from .routing import ArchRouter, ModelRouter, RouteConfig, RoutingLog
 from .sessions import SessionStore
-from .tools import Toolbox
+from .tools import SearchMeter, Toolbox
 
 
 def build_engine(settings: Settings) -> Engine:
     """Wire the pieces together. Each part only knows about the parts it is given."""
+    model_router = ModelRouter(RouteConfig.load(settings.routes_file),
+                               arch=ArchRouter(settings.classifier_url, settings.classifier_model),
+                               openrouter_auto=settings.backend in ("openrouter", "mock"))
     return Engine(router=Router.from_settings(settings),
+                  model_router=model_router,
+                  routing_log=RoutingLog(settings.home),
                   store=SessionStore(settings.home),
                   ledger=Ledger(settings.home, settings.monthly_budget),
                   toolbox=Toolbox(settings.workspace,
-                                  {"tavily": settings.tavily_key, "brave": settings.brave_key}))
+                                  {"tavily": settings.tavily_key, "brave": settings.brave_key},
+                                  SearchMeter(settings.home / "search_usage.json", settings.search_monthly_limit,
+                                              settings.search_hard_stop)))
 
 
 def main(argv: list[str] | None = None) -> None:
