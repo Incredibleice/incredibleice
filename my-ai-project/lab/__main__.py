@@ -21,7 +21,8 @@ def build_engine(settings: Settings) -> Engine:
     return Engine(router=Router.from_settings(settings),
                   store=SessionStore(settings.home),
                   ledger=Ledger(settings.home, settings.monthly_budget),
-                  toolbox=Toolbox(settings.workspace))
+                  toolbox=Toolbox(settings.workspace,
+                                  {"tavily": settings.tavily_key, "brave": settings.brave_key}))
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -45,7 +46,9 @@ def main(argv: list[str] | None = None) -> None:
                      "Set one, or keep 127.0.0.1 and use 'tailscale serve 8765'.")
         import uvicorn
         from .server import create_app
-        print(f"AI lab ({settings.backend}) on http://{args.host}:{args.port}   sessions in {settings.home}")
+        print(f"AI lab ({settings.backend}) on http://{args.host}:{args.port}")
+        print(f"  sessions:  {settings.home}\n  workspace: {engine.toolbox.root}"
+              f"\n  web search: {engine.toolbox.search_provider or 'off (set TAVILY_API_KEY)'}")
         uvicorn.run(create_app(engine, settings), host=args.host, port=args.port, log_level="warning")
     else:
         from .cli import run_chat

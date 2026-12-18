@@ -14,7 +14,9 @@ What you get today:
   facts survive it, Claude requests use prompt caching, and every reply shows its
   tokens in, cached and out, and its dollar cost.
 - **Budget**: a monthly ledger with a guard (default $100), plus the remaining limit on your OpenRouter key.
-- **Tools** (off by default): the model can list and read files in one workspace folder.
+- **Tools**, chosen per chat (off by default):
+  - *Research*: web search, read web pages, read files in your workspace folder.
+  - *Sandbox*: also write files and run Python and pytest there, for code review and testing.
 - **Terminal chat** on the same engine: `python -m lab chat`.
 - **Mock mode**: a free fake model, so you can try everything offline.
 
@@ -94,6 +96,32 @@ Open the `https://home-laptop.<your-tailnet>.ts.net` address it prints on the
 phone, then use Chrome's "Add to Home screen" for an app icon. Only your own
 devices can reach it; nothing is exposed to the internet.
 
+## Web search and the sandbox folder
+
+Pick a tool level in the side menu (or `/tools research` in the terminal):
+
+| Level | The model can |
+|---|---|
+| Off | only talk |
+| Research | `web_search`, `fetch_url` (public pages only), `list_files`, `read_file` |
+| Sandbox | all of that, plus `write_file`, `run_python`, `run_pytest` |
+
+**Web search** needs one free key. Sign up at [tavily.com](https://tavily.com)
+(1,000 searches a month free) and add `TAVILY_API_KEY` to your secrets next
+to the OpenRouter key. `BRAVE_API_KEY` works too. Without a key, the model
+is told search isn't set up and carries on.
+
+**The workspace** is the `harness` folder on your Desktop. The lab finds the
+real Desktop even when OneDrive has moved it, and creates the folder if it's
+missing. Point it elsewhere with `LAB_WORKSPACE`. File tools can't reach
+outside it. Code runs with that folder as its working directory, a 60-second
+limit, and without your API keys in its environment.
+
+To be honest about "sandbox": it's a working folder, not a locked box.
+Python the model writes runs as your Windows user. That suits code review and
+tests you're watching. For code you don't trust, the next step is Windows
+Sandbox or a container (see ARCHITECTURE.md).
+
 ## Local models (experiments only)
 
 Install [Ollama](https://ollama.com), pull a small model, and set
@@ -108,6 +136,6 @@ then appear in the menu. They are never used as a fallback: only when you pick o
 | Chats | `%USERPROFILE%\.ailab\sessions\*.json` (outside git; open one to see exactly what models get) |
 | Spend ledger | `%USERPROFILE%\.ailab\ledger.jsonl` |
 | Server logs (background mode) | `%USERPROFILE%\.ailab\server.log`, `server.err.log` |
-| Files tools may read | `%USERPROFILE%\.ailab\workspace` (change with `LAB_WORKSPACE`) |
+| Tool workspace (sandbox) | `Desktop\harness` (change with `LAB_WORKSPACE`) |
 | Model aliases | `models.openrouter.json` |
 | Keys | Bitwarden only |

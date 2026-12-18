@@ -94,10 +94,33 @@ a model is sent. Nothing personal goes in git.
 ## 6. Tools (`tools.py`)
 
 Tool calling is what turns a chat into an agent: the model replies "call
-`read_file` with `{"path": "notes.md"}`", the harness runs it and sends the
-result back. Today's tools are read-only and locked to one folder, so they
-are safe even with your phone connected. Errors go back to the model as
-text so it can recover.
+`web_search` with `{"query": "..."}`", the harness runs it and sends the
+result back, and the model goes again until it answers in plain text.
+Errors go back to the model as text so it can recover.
+
+Each chat has a **tool level**, so you decide how much power to hand over:
+
+- `off`: no tools (cheapest; tool definitions cost tokens on every request).
+- `research`: `web_search` (Tavily or Brave), `fetch_url` (page to plain
+  text), `list_files`, `read_file`. Nothing can change.
+- `sandbox`: adds `write_file`, `run_python`, `run_pytest` in the workspace
+  (`Desktop\harness`).
+
+The guard rails, each a few lines you can read:
+
+- **Workspace fence**: every path is resolved and must stay under the
+  workspace, so `../` can't escape.
+- **Public web only**: `fetch_url` refuses private and local addresses (your
+  router, `127.0.0.1`, cloud metadata), including through redirects, so a web
+  page can't trick the model into poking your network.
+- **Clean environment**: code runs with a minimal set of environment
+  variables, so it never sees your API keys.
+- **Limits**: 60 seconds per run, output and file reads cut to a size that
+  won't blow up the context window (or the bill).
+
+What it isn't: an isolated sandbox. Code runs as your Windows user. Real
+isolation means running it somewhere else: Windows Sandbox, a Docker
+container, or a throwaway cloud VM. That's a good later step.
 
 ## 7. The interface (`server.py`, `static/index.html`)
 
@@ -112,9 +135,8 @@ reach other files.
 
 1. **Run it on real models** and watch the cached-token numbers on a long chat.
 2. **Smarter routing**: let `lab-cheap` classify each message and pick the alias automatically ("auto" mode).
-3. **More tools**: `web_search` and `fetch_url` for research; then `write_file`
-   and `run_python` in a sandbox (a container or a throwaway folder) for coding,
-   with an "approve this action" prompt in the UI before anything writes.
+3. **Safer coding tools**: an "approve this action" prompt in the UI before
+   `write_file` or `run_python`, then real isolation (Windows Sandbox or Docker).
 4. **Research mode**: a plan, search, read, cite loop with a sources panel.
 5. **Your own router**: run the LiteLLM proxy from the `ai-lab/` folder of your GitHub
    repo and set `LAB_BACKEND=proxy` to stack free tiers from NVIDIA, Gemini and Groq.

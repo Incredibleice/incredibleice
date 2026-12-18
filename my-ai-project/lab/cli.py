@@ -4,13 +4,14 @@ Commands inside the chat:
     /model NAME     switch model (context is kept)    /models   list them
     /pin TEXT       pin a fact that survives compaction
     /compact        summarize older turns now
-    /tools on|off   let the model read files in the workspace
+    /tools LEVEL    off | research (web + read files) | sandbox (also write + run code)
     /cost           spend for this session and this month
     /quit
 """
 from __future__ import annotations
 
 from .engine import Engine
+from .tools import LEVELS
 
 
 def run_chat(engine: Engine, alias: str | None, session_id: str | None) -> None:
@@ -45,9 +46,10 @@ def run_chat(engine: Engine, alias: str | None, session_id: str | None) -> None:
             elif cmd == "compact":
                 print("Compacted." if engine.compact(s, force=True) else "Nothing to compact yet.")
             elif cmd == "tools":
-                s.tools_enabled = arg.strip() == "on"
-                engine.store.save(s)
-                print(f"Tools {'on' if s.tools_enabled else 'off'} (workspace: {engine.toolbox.root})")
+                if arg.strip() in LEVELS:
+                    s.tools = arg.strip()
+                    engine.store.save(s)
+                print(f"Tools: {s.tools} (workspace: {engine.toolbox.root}; levels: {', '.join(LEVELS)})")
             elif cmd == "cost":
                 print(f"Session ${s.cost_usd:.4f}   this month ${engine.ledger.month_total():.4f} "
                       f"of ${engine.ledger.monthly_budget:.0f}   context ~{s.context_tokens()} tokens")

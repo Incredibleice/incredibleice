@@ -117,7 +117,13 @@
     <div class="meter"><div id="ctxBar" style="width:0"></div></div>
     <div class="hint">At the right edge, older turns are summarized by the cheap model to save tokens.</div>
     <div class="row"><button class="btn" id="compact">Compact now</button></div>
-    <label class="toggle" style="margin-top:12px"><input type="checkbox" id="tools"> Let the model read files in the workspace</label>
+    <h2>Tools</h2>
+    <select id="tools" class="btn">
+      <option value="off">Off: plain chat</option>
+      <option value="research">Research: web + read files</option>
+      <option value="sandbox">Sandbox: write + run code</option>
+    </select>
+    <div class="hint" id="toolHint"></div>
     <div class="hint" id="workspace"></div>
 
     <h2>Pinned facts</h2>
@@ -220,15 +226,23 @@ function renderSession() {
 }
 
 function renderChatPanel() {
-  $("chatPanel").style.display = session ? "" : "none";
-  if (!session) return;
+  if (!session) {          // a new chat that isn't saved yet: show defaults
+    $("ctxTokens").textContent = "0"; $("ctxBar").style.width = "0"; $("ctxText").textContent = ""; $("sessCost").textContent = "";
+    $("tools").value = "off"; $("toolHint").textContent = "The model can only talk."; $("pins").innerHTML = `<div class="hint">None yet.</div>`;
+    return;
+  }
   const pct = Math.min(100, (100 * session.context_tokens) / session.compact_at_tokens);
   $("ctxTokens").textContent = session.context_tokens.toLocaleString();
   $("ctxBar").style.width = pct + "%";
   $("ctxBar").style.background = pct > 80 ? "var(--warn)" : "var(--good)";
   $("ctxText").textContent = `context ~${session.context_tokens.toLocaleString()} tokens` + (session.summary ? " (incl. summary)" : "");
   $("sessCost").textContent = `this chat $${session.cost_usd.toFixed(4)}`;
-  $("tools").checked = session.tools_enabled;
+  $("tools").value = session.tools;
+  $("toolHint").textContent = {
+    off: "The model can only talk.",
+    research: "The model can search the web, read pages and read files in the workspace.",
+    sandbox: "The model can also create files and run Python and pytest in the workspace. Your API keys are not passed to that code.",
+  }[session.tools] + (state && !state.search && session.tools !== "off" ? " Web search is off until you add TAVILY_API_KEY." : "");
   $("pins").innerHTML = session.pinned.map((p, i) =>
     `<div class="pin"><span>${esc(p)}</span><button class="x" data-unpin="${i}" aria-label="Remove">×</button></div>`).join("")
     || `<div class="hint">None yet.</div>`;
@@ -245,7 +259,7 @@ function renderState() {
                      (b.key.limit != null ? ` of $${b.key.limit}` : "");
   $("budget").innerHTML = html;
   $("backend").textContent = "Backend: " + state.backend;
-  $("workspace").textContent = "Workspace: " + state.workspace;
+  $("workspace").textContent = "Workspace: " + state.workspace + " · web search: " + (state.search || "not set up");
   $("sessions").innerHTML = state.sessions.map((s) =>
     `<div class="sess ${session && s.id === session.id ? "active" : ""}">
        <a href="#${s.id}">${esc(s.title)}<br><small>${esc(s.alias)} · $${s.cost_usd.toFixed(4)}</small></a>
@@ -264,11 +278,16 @@ async function open(id) {
 // Sending a message: POST, then read the reply as it streams in. Each line
 // of the response is one engine event (see engine.py).
 // ---------------------------------------------------------------------------
+async function ensureSession() {
+  if (!session) { session = await api("/api/sessions", { method: "POST", body: { alias: $("model").value } }); location.hash = session.id; }
+  return session;
+}
+
 async function send() {
   const text = $("input").value.trim();
   if (!text || busy) return;
   busy = true; $("send").disabled = true;
-  if (!session) { session = await api("/api/sessions", { method: "POST", body: { alias: $("model").value } }); location.hash = session.id; }
+  await ensureSession();
   $("input").value = ""; autoGrow();
   const alias = $("model").value;
   if (alias !== session.alias && session.transcript.length) add({ role: "event", text: `Switched to ${alias}. It gets the same history.` });
@@ -328,8 +347,9 @@ $("menu").onclick = () => document.body.classList.toggle("drawer");
 $("scrim").onclick = () => document.body.classList.remove("drawer");
 $("newChat").onclick = () => { session = null; location.hash = ""; renderSession(); renderState(); document.body.classList.remove("drawer"); $("input").focus(); };
 $("model").onchange = async () => { if (session) { session = await api("/api/sessions/" + session.id, { method: "PATCH", body: { alias: $("model").value } }); } };
-$("tools").onchange = async () => { session = await api("/api/sessions/" + session.id, { method: "PATCH", body: { tools_enabled: $("tools").checked } }); };
+$("tools").onchange = async () => { await ensureSession(); session = await api("/api/sessions/" + session.id, { method: "PATCH", body: { tools: $("tools").value } }); renderChatPanel(); };
 $("compact").onclick = async () => {
+  if (!session) return;
   $("compact").disabled = true;
   try { const r = await api(`/api/sessions/${session.id}/compact`, { method: "POST" }); session = r;
         alert(r.compacted ? "Older turns are now a summary. The model sees less, you still see everything." : "Nothing to compact yet."); renderChatPanel(); }
@@ -338,7 +358,7 @@ $("compact").onclick = async () => {
 };
 $("pinAdd").onclick = async () => {
   const fact = $("pinText").value.trim(); if (!fact) return;
-  if (!session) session = await api("/api/sessions", { method: "POST", body: { alias: $("model").value } }), location.hash = session.id;
+  await ensureSession();
   session = await api(`/api/sessions/${session.id}/pin`, { method: "POST", body: { fact } });
   $("pinText").value = ""; renderChatPanel();
 };

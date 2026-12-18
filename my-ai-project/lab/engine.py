@@ -100,7 +100,7 @@ class Engine:
                 show({"role": "event", "text": f"Older turns compacted into a ~{event['summary_tokens']}-token summary."})
                 yield event
 
-            tools = self.toolbox.definitions() if session.tools_enabled else None
+            tools = self.toolbox.definitions(session.tools)
             for round_no in range(MAX_TOOL_ROUNDS):
                 reply, calls, used = [], [], None
                 for kind, value in backend.stream(alias, convo.messages(), convo.session_id,
@@ -125,7 +125,7 @@ class Engine:
                 if not calls:
                     break
                 for c in calls:
-                    result = self.toolbox.run(c.name, c.arguments)
+                    result = self.toolbox.run(c.name, c.arguments, session.tools)
                     convo.add({"role": "tool", "tool_call_id": c.id, "content": result})
                     show({"role": "tool", "name": c.name, "args": c.arguments, "result": result[:2000]})
                     yield {"type": "tool", "name": c.name, "args": c.arguments, "result": result[:2000]}
@@ -145,7 +145,7 @@ class Engine:
 
     # ---- what the UIs show --------------------------------------------------------
     def session_view(self, s: Session) -> dict[str, Any]:
-        return {**s.summary_row(), "tools_enabled": s.tools_enabled,
+        return {**s.summary_row(), "tools": s.tools,
                 "pinned": s.convo.pinned, "summary": s.convo.summary,
                 "transcript": s.transcript, "steps": s.steps,
                 "context_tokens": s.context_tokens(),

@@ -51,7 +51,7 @@ def test_switching_models_keeps_context(engine):
 
 def test_tool_loop_reads_workspace(engine):
     s = engine.store.new("lab-code")
-    s.tools_enabled = True
+    s.tools = "research"
     events = run(engine, s, "please list files")
     tools = [e for e in events if e["type"] == "tool"]
     assert tools and "notes.md" in tools[0]["result"]
@@ -62,7 +62,7 @@ def test_tool_loop_reads_workspace(engine):
 def test_tools_stay_inside_workspace(tmp_path):
     box = Toolbox(tmp_path / "ws")
     assert "outside the workspace" in box.run("read_file", json.dumps({"path": "../secret"}))
-    assert "no tool named" in box.run("rm_rf", "{}")
+    assert "isn't available" in box.run("rm_rf", "{}")
 
 
 def test_compaction_when_context_grows(engine):

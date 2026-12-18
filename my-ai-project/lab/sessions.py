@@ -8,7 +8,7 @@ A session holds two views of the same chat:
               cost. Never compacted, never sent to a model.
 
 Plus a little metadata: title, the alias you last used, whether tools are
-on, and one usage row per model call. Each session is one JSON file under LAB_HOME/sessions, outside the
+allowed (tool level), and one usage row per model call. Each session is one JSON file under LAB_HOME/sessions, outside the
 repo, so chats never end up in git. Open one in an editor to see exactly
 what the models are sent.
 """
@@ -36,7 +36,7 @@ class Session:
     convo: Conversation
     alias: str
     title: str = "New chat"
-    tools_enabled: bool = False
+    tools: str = "off"            # off | research | sandbox (see tools.py)
     steps: list[dict[str, Any]] = field(default_factory=list)   # Usage rows
     transcript: list[dict[str, Any]] = field(default_factory=list)
     id: str = field(default_factory=lambda: uuid.uuid4().hex[:12])
@@ -57,13 +57,15 @@ class Session:
 
     def to_dict(self) -> dict[str, Any]:
         return {"id": self.id, "title": self.title, "alias": self.alias,
-                "tools_enabled": self.tools_enabled, "created": self.created,
+                "tools": self.tools, "created": self.created,
                 "updated": self.updated, "steps": self.steps,
                 "transcript": self.transcript, "convo": self.convo.__dict__}
 
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> "Session":
         d = dict(d)
+        if "tools_enabled" in d:                      # files saved by the first version
+            d["tools"] = "research" if d.pop("tools_enabled") else "off"
         d["convo"] = Conversation(**d["convo"])
         return cls(**d)
 

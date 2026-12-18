@@ -21,10 +21,12 @@ class Settings:
     api_key: str | None
     models_file: Path       # alias -> model ids (OpenRouter mode)
     home: Path              # where sessions and the ledger live (outside the repo)
-    workspace: Path         # the only folder tools may read
+    workspace: Path         # the only folder tools may touch (Desktop/harness by default)
     ollama_url: str | None  # set to enable local/<model> aliases (experiments only)
     monthly_budget: float   # local guard; the real cap is the OpenRouter key limit
     ui_token: str | None    # required when the web UI listens beyond localhost
+    tavily_key: str | None  # web search (free 1,000/month at tavily.com)
+    brave_key: str | None   # web search alternative
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -39,11 +41,30 @@ class Settings:
             api_key=key,
             models_file=Path(os.environ.get("LAB_MODELS", PROJECT_DIR / "models.openrouter.json")),
             home=home,
-            workspace=Path(os.environ.get("LAB_WORKSPACE", home / "workspace")).expanduser(),
+            workspace=Path(os.environ.get("LAB_WORKSPACE") or desktop_dir() / "harness").expanduser(),
             ollama_url=os.environ.get("LAB_OLLAMA_URL") or None,
             monthly_budget=float(os.environ.get("LAB_MONTHLY_BUDGET", "100")),
             ui_token=os.environ.get("LAB_UI_TOKEN") or None,
+            tavily_key=os.environ.get("TAVILY_API_KEY") or None,
+            brave_key=os.environ.get("BRAVE_API_KEY") or None,
         )
+
+
+def desktop_dir() -> Path:
+    """Your real Desktop folder. On Windows it is often moved into OneDrive,
+    so ask Windows (the registry) instead of guessing ~/Desktop."""
+    try:
+        import winreg  # Windows only
+        key = winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                             r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders")
+        value, _ = winreg.QueryValueEx(key, "Desktop")
+        return Path(os.path.expandvars(value))
+    except (ImportError, OSError):
+        pass
+    for candidate in (Path.home() / "OneDrive" / "Desktop", Path.home() / "Desktop"):
+        if candidate.is_dir():
+            return candidate
+    return Path.home() / "Desktop"
 
 
 def load_aliases(path: Path) -> dict[str, list[str]]:

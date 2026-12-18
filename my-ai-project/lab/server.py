@@ -10,7 +10,7 @@ API (all JSON):
     GET    /api/state                      models, budget, session list
     POST   /api/sessions                   {alias}           -> new session
     GET    /api/sessions/{id}                                -> full session
-    PATCH  /api/sessions/{id}              {title?, alias?, tools_enabled?}
+    PATCH  /api/sessions/{id}              {title?, alias?, tools: off|research|sandbox}
     DELETE /api/sessions/{id}
     POST   /api/sessions/{id}/pin          {fact}
     DELETE /api/sessions/{id}/pin/{n}
@@ -31,6 +31,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 
 from .budget import OpenRouterKey
 from .engine import Engine
+from .tools import LEVELS
 
 STATIC = Path(__file__).parent / "static"
 
@@ -81,6 +82,7 @@ def create_app(engine: Engine, settings) -> FastAPI:
                            "monthly_budget": engine.ledger.monthly_budget,
                            "key": key.status() if key else None},
                 "workspace": str(engine.toolbox.root),
+                "search": engine.toolbox.search_provider,
                 "sessions": engine.store.list()}
 
     # ---- sessions -------------------------------------------------------------------------
@@ -100,8 +102,8 @@ def create_app(engine: Engine, settings) -> FastAPI:
             s.title = str(changes["title"])[:80] or s.title
         if "alias" in changes:
             s.alias = str(changes["alias"])
-        if "tools_enabled" in changes:
-            s.tools_enabled = bool(changes["tools_enabled"])
+        if changes.get("tools") in LEVELS:
+            s.tools = changes["tools"]
         engine.store.save(s)
         return engine.session_view(s)
 

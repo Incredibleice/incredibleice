@@ -141,7 +141,8 @@ class MockBackend:
     """A fake model. Free, offline, deterministic: for tests and UI work.
 
     It echoes what it can see, so you can watch context survive a model
-    switch. Say "list files" with tools on to watch the tool loop.
+    switch. With tools on, say "list files", "search ..." or "run tests" to
+    watch the tool loop.
     """
 
     ALIASES = {"lab-cheap": "mock/cheap", "lab-code": "mock/code",
@@ -150,6 +151,18 @@ class MockBackend:
     def aliases(self) -> list[str]:
         return list(self.ALIASES)
 
+    @staticmethod
+    def _pick_tool(text: str, tools: list[dict]) -> ToolCall | None:
+        """Pretend to decide on a tool, from key phrases in your message."""
+        offered = {t["function"]["name"] for t in tools}
+        text = text.lower()
+        for phrase, name, args in [("list files", "list_files", {"path": "."}),
+                                   ("search", "web_search", {"query": text}),
+                                   ("run tests", "run_pytest", {"path": "."})]:
+            if phrase in text and name in offered:
+                return ToolCall("call_1", name, json.dumps(args))
+        return None
+
     def stream(self, alias, messages, session_id, tools=None, max_tokens=4000):
         model = self.ALIASES.get(alias, alias)
         last = messages[-1]
@@ -157,8 +170,8 @@ class MockBackend:
             reply = "- (mock summary of %d earlier messages)" % len(json.loads(last["content"]))
         elif last["role"] == "tool":
             reply = "The tool returned:\n```\n%s\n```" % last["content"][:500]
-        elif tools and "list files" in (last.get("content") or "").lower():
-            yield "tool_call", ToolCall("call_1", "list_files", '{"path": "."}')
+        elif tools and (call := self._pick_tool(last.get("content") or "", tools)):
+            yield "tool_call", call
             reply = ""
         else:
             users = [m["content"] for m in messages if m["role"] == "user"]
