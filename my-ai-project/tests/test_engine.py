@@ -100,3 +100,19 @@ def test_openrouter_request_shape():
     assert req["extra_body"]["models"] == ["anthropic/claude-sonnet-5.5", "openai/y"]
     assert req["extra_body"]["session_id"] == "sess1"
     assert req["extra_body"]["cache_control"] == {"type": "ephemeral"}
+
+
+def test_auto_tools_tell_the_model_when_to_search(engine):
+    s = engine.store.new("lab-code")          # new chats use auto tools
+    assert s.tools == "auto"
+    seen = []
+    backend = engine.router.backend_for("lab-code")
+    original = backend.stream
+    def spy(alias, messages, *a, **k):
+        seen.append(messages)
+        return original(alias, messages, *a, **k)
+    backend.stream = spy
+    events = run(engine, s, "please list files")
+    assert [e for e in events if e["type"] == "tool"]
+    assert any(m["role"] == "system" and "web_search" in m["content"] for m in seen[0])
+    assert not any("web_search" in str(t.get("content")) for t in s.convo.turns if t["role"] == "system")

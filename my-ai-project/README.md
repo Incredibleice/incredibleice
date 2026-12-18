@@ -14,7 +14,8 @@ What you get today:
   facts survive it, Claude requests use prompt caching, and every reply shows its
   tokens in, cached and out, and its dollar cost.
 - **Budget**: a monthly ledger with a guard (default $100), plus the remaining limit on your OpenRouter key.
-- **Tools**, chosen per chat (off by default):
+- **Tools**, per chat. *Auto* (the default) lets the model decide: it searches the web when a question needs current facts, and runs code only when your message asks it to run or test something. Or pick a level yourself:
+  - *Off*: plain chat.
   - *Research*: web search, read web pages, read files in your workspace folder.
   - *Sandbox*: also write files and run Python and pytest there, for code review and testing.
 - **Terminal chat** on the same engine: `python -m lab chat`.
@@ -114,10 +115,11 @@ devices can reach it; nothing is exposed to the internet.
 
 ## Web search and the sandbox folder
 
-Pick a tool level in the side menu (or `/tools research` in the terminal):
+New chats use **Auto**. Pick another level in the side menu to override it (or `/tools research` in the terminal):
 
 | Level | The model can |
 |---|---|
+| Auto (default) | everything below, chosen by the model. `run_python` and `run_pytest` are offered only when your message says run, test or execute, so a web page can't talk the model into running code |
 | Off | only talk |
 | Research | `web_search`, `fetch_url` (public pages only), `list_files`, `read_file` |
 | Sandbox | all of that, plus `write_file`, `run_python`, `run_pytest` |

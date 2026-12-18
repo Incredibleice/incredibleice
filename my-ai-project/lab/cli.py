@@ -4,7 +4,7 @@ Commands inside the chat:
     /model NAME     switch model (context is kept)    /models   list them
     /pin TEXT       pin a fact that survives compaction
     /compact        summarize older turns now
-    /tools LEVEL    off | research (web + read files) | sandbox (also write + run code)
+    /tools LEVEL    auto (model decides, default) | off | research (web + read files) | sandbox (also write + run code)
     /route MODE     manual | openrouter | rules | arch   (who picks the model)
     /stats          compare routing modes
     /cost           spend for this session and this month

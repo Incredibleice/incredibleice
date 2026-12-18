@@ -128,6 +128,7 @@
 
     <h2>Tools</h2>
     <select id="tools" class="btn">
+      <option value="auto">Auto: the model decides (default)</option>
       <option value="off">Off: plain chat</option>
       <option value="research">Research: web + read files</option>
       <option value="sandbox">Sandbox: write + run code</option>
@@ -250,7 +251,7 @@ function renderSession() {
 function renderChatPanel() {
   if (!session) {          // a new chat that isn't saved yet: show defaults
     $("ctxTokens").textContent = "0"; $("ctxBar").style.width = "0"; $("ctxText").textContent = ""; $("sessCost").textContent = "";
-    $("tools").value = "off"; $("toolHint").textContent = "The model can only talk."; renderRouting("manual"); $("pins").innerHTML = `<div class="hint">None yet.</div>`;
+    $("tools").value = "auto"; $("toolHint").textContent = "The model searches the web, reads pages and works with files when it needs to."; renderRouting("manual"); $("pins").innerHTML = `<div class="hint">None yet.</div>`;
     return;
   }
   const pct = Math.min(100, (100 * session.context_tokens) / session.compact_at_tokens);
@@ -262,6 +263,7 @@ function renderChatPanel() {
   $("tools").value = session.tools;
   renderRouting(session.routing);
   $("toolHint").textContent = {
+    auto: "The model searches the web, reads pages and reads or writes workspace files when it needs to. It runs code only when your message asks it to run or test something.",
     off: "The model can only talk.",
     research: "The model can search the web, read pages and read files in the workspace.",
     sandbox: "The model can also create files and run Python and pytest in the workspace. Your API keys are not passed to that code.",

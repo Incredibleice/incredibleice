@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import ipaddress
 import json
+import re
 import os
 import socket
 import subprocess
@@ -43,7 +44,28 @@ from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any, Callable
 
-LEVELS = ("off", "research", "sandbox")
+LEVELS = ("auto", "off", "research", "sandbox")
+RUN_TOOLS = ("run_python", "run_pytest")
+# In "auto" the model picks its own tools. Searching, reading and writing files in
+# the workspace are always offered. Running code is offered only when your own
+# message asks for it, so a web page the model just read can't talk it into
+# running something you never asked for.
+_RUN_ASK = re.compile(r"\b(run|runs|running|execute|exec|test|tests|testing|pytest|benchmark|try it)\b", re.I)
+
+
+def wants_to_run(text: str) -> bool:
+    """True when the user's message asks for code to be run or tested."""
+    return bool(_RUN_ASK.search(text or ""))
+
+
+AUTO_GUIDANCE = (
+    "Tools: you decide when to use them; the user does not pick them. "
+    "Use web_search (then fetch_url to read a page) whenever the answer depends on current or "
+    "changing facts: news, prices, versions, releases, docs, schedules, anything after your "
+    "training data, or anything you are not sure of. Cite the URLs you used. "
+    "Answer from your own knowledge, without tools, when that is enough. "
+    "The workspace folder is for files the user asks you to create, review or test."
+)
 MAX_READ_CHARS = 20_000      # a big file or page would eat the context window (and money)
 MAX_OUTPUT_CHARS = 8_000     # program output sent back to the model
 RUN_TIMEOUT_S = 60
@@ -205,6 +227,8 @@ class Toolbox:
             "write_file": self.write_file, "run_python": self.run_python, "run_pytest": self.run_pytest,
         }
         self.by_level = {
+            "auto": ["web_search", "fetch_url", "list_files", "read_file",
+                     "write_file", "run_python", "run_pytest"],
             "off": [],
             "research": ["web_search", "fetch_url", "list_files", "read_file"],
             "sandbox": ["web_search", "fetch_url", "list_files", "read_file",
@@ -216,7 +240,18 @@ class Toolbox:
         return "tavily" if self.tavily_key else "brave" if self.brave_key else None
 
     # ---- what the model is told ------------------------------------------------
-    def definitions(self, level: str = "research") -> list[dict[str, Any]] | None:
+    def allowed(self, level: str, user_text: str = "") -> list[str]:
+        """Tool names on offer for this level and this user message."""
+        names = self.by_level.get(level, [])
+        if level == "auto" and not wants_to_run(user_text):
+            names = [n for n in names if n not in RUN_TOOLS]
+        return names
+
+    def guidance(self, level: str) -> str | None:
+        """Extra system text telling the model when to reach for tools."""
+        return AUTO_GUIDANCE if level == "auto" else None
+
+    def definitions(self, level: str = "research", user_text: str = "") -> list[dict[str, Any]] | None:
         all_defs = {
             "web_search": _schema("web_search",
                 "Search the web. Returns titles, URLs and snippets. Use fetch_url to read a page in full. "
@@ -245,13 +280,15 @@ class Toolbox:
                 f"Run pytest on a folder or file in the workspace and return the report (time limit {RUN_TIMEOUT_S}s).",
                 {"path": _s("Folder or test file inside the workspace; '.' for all.")}, []),
         }
-        names = self.by_level.get(level, [])
-        return [all_defs[n] for n in names] or None
+        return [all_defs[n] for n in self.allowed(level, user_text)] or None
 
     # ---- running a call ----------------------------------------------------------
-    def run(self, name: str, arguments: str, level: str = "sandbox") -> str:
+    def run(self, name: str, arguments: str, level: str = "sandbox", user_text: str = "") -> str:
         """Never raises: errors go back to the model as text so it can recover."""
-        if name not in self.by_level.get(level, []):
+        if name not in self.allowed(level, user_text):
+            if level == "auto" and name in RUN_TOOLS:
+                return ("Error: running code needs the user's go-ahead. Say what you would run "
+                        "and ask them to reply 'run it'.")
             return f"Error: the tool {name!r} isn't available at the {level!r} level."
         try:
             args = json.loads(arguments or "{}")
