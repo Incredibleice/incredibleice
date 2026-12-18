@@ -1,0 +1,20 @@
+{
+  "_comment": "Your routing test set. Add prompts from real chats with the route you'd want, then run: python -m lab.router_eval",
+  "cases": [
+    {"prompt": "what is a GGUF file?", "route": "quick_question"},
+    {"prompt": "how many tokens is roughly one page of text?", "route": "quick_question"},
+    {"prompt": "rewrite this sentence to sound friendlier: send me the report today", "route": "quick_question"},
+    {"prompt": "write a python function that renames photos by their EXIF date", "route": "code_generation"},
+    {"prompt": "create unit tests for my parse_duration function", "route": "code_generation"},
+    {"prompt": "add a /health endpoint to my FastAPI app", "route": "code_generation"},
+    {"prompt": "I get KeyError: 'model' when I run bench.py, how do I fix it?", "route": "debugging"},
+    {"prompt": "my PowerShell script says the term py is not recognized", "route": "debugging"},
+    {"prompt": "the tests pass locally but fail in CI with a timeout", "route": "debugging"},
+    {"prompt": "compare Tavily and Brave search APIs for an AI agent, with sources", "route": "research"},
+    {"prompt": "what changed in the latest OpenRouter pricing?", "route": "research"},
+    {"prompt": "summarize the main findings of the Arch-Router paper", "route": "research"},
+    {"prompt": "design a multi-region architecture for my lab and explain the trade-offs", "route": "hard_reasoning"},
+    {"prompt": "plan how to migrate my harness to a LiteLLM proxy without downtime, step by step", "route": "hard_reasoning"},
+    {"prompt": "review my threat model for exposing the lab UI over Tailscale", "route": "hard_reasoning"}
+  ]
+}

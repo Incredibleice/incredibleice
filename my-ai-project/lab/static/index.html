@@ -85,6 +85,9 @@
   .kv { font: 13px var(--mono); color: var(--dim); } .kv b { color: var(--text); font-weight: 500; }
   label.toggle { display: flex; gap: 8px; align-items: center; font-size: 14px; }
   .hint { font-size: 12px; color: var(--dim); margin-top: 4px; }
+  #stats table { border-collapse: collapse; margin-top: 8px; font-size: 11px; }
+  #stats td, #stats th { border-bottom: 1px solid var(--line); padding: 3px 6px; text-align: right; white-space: nowrap; }
+  #stats td:first-child, #stats th:first-child { text-align: left; }
 </style>
 </head>
 <body>
@@ -117,6 +120,12 @@
     <div class="meter"><div id="ctxBar" style="width:0"></div></div>
     <div class="hint">At the right edge, older turns are summarized by the cheap model to save tokens.</div>
     <div class="row"><button class="btn" id="compact">Compact now</button></div>
+    <h2>Routing: who picks the model</h2>
+    <select id="routing" class="btn"></select>
+    <div class="hint" id="routingHint"></div>
+    <div class="row"><button class="btn" id="statsBtn">Compare modes</button></div>
+    <div id="stats" class="kv" style="overflow-x:auto"></div>
+
     <h2>Tools</h2>
     <select id="tools" class="btn">
       <option value="off">Off: plain chat</option>
@@ -182,6 +191,19 @@ function md(text) {
   return s.replace(/<p>\u0000(\d+)\u0000<\/p>|\u0000(\d+)\u0000/g, (_, a, b) => blocks[a ?? b]);
 }
 
+const ROUTING_LABELS = {
+  manual: "Manual: I pick the model",
+  openrouter: "OpenRouter auto",
+  rules: "Local: keyword rules",
+  arch: "Local: Arch-Router (Ollama)",
+};
+const ROUTING_HINTS = {
+  manual: "The model menu at the top decides.",
+  openrouter: "OpenRouter's Auto Router picks from the models allowed in routes.json. You pay that model's normal price.",
+  rules: "A few keyword rules in routing.py pick a route, and routes.json maps it to a model. Instant and free.",
+  arch: "Arch-Router-1.5B on your laptop reads the conversation and picks a route. Free, but costs CPU time.",
+};
+
 // ---------------------------------------------------------------------------
 // Rendering
 // ---------------------------------------------------------------------------
@@ -228,7 +250,7 @@ function renderSession() {
 function renderChatPanel() {
   if (!session) {          // a new chat that isn't saved yet: show defaults
     $("ctxTokens").textContent = "0"; $("ctxBar").style.width = "0"; $("ctxText").textContent = ""; $("sessCost").textContent = "";
-    $("tools").value = "off"; $("toolHint").textContent = "The model can only talk."; $("pins").innerHTML = `<div class="hint">None yet.</div>`;
+    $("tools").value = "off"; $("toolHint").textContent = "The model can only talk."; renderRouting("manual"); $("pins").innerHTML = `<div class="hint">None yet.</div>`;
     return;
   }
   const pct = Math.min(100, (100 * session.context_tokens) / session.compact_at_tokens);
@@ -238,6 +260,7 @@ function renderChatPanel() {
   $("ctxText").textContent = `context ~${session.context_tokens.toLocaleString()} tokens` + (session.summary ? " (incl. summary)" : "");
   $("sessCost").textContent = `this chat $${session.cost_usd.toFixed(4)}`;
   $("tools").value = session.tools;
+  renderRouting(session.routing);
   $("toolHint").textContent = {
     off: "The model can only talk.",
     research: "The model can search the web, read pages and read files in the workspace.",
@@ -246,6 +269,27 @@ function renderChatPanel() {
   $("pins").innerHTML = session.pinned.map((p, i) =>
     `<div class="pin"><span>${esc(p)}</span><button class="x" data-unpin="${i}" aria-label="Remove">×</button></div>`).join("")
     || `<div class="hint">None yet.</div>`;
+}
+
+function renderRouting(mode) {
+  if (!state) return;
+  $("routing").innerHTML = state.routing.modes.map((m) => `<option value="${m}">${ROUTING_LABELS[m]}</option>`).join("");
+  $("routing").value = mode;
+  let hint = ROUTING_HINTS[mode] || "";
+  if (mode === "arch" && state.routing.arch !== "ready") hint += ` Status: ${state.routing.arch}, so the rules decide for now.`;
+  $("routingHint").textContent = hint;
+  const auto = mode !== "manual";
+  $("model").disabled = auto;
+  $("model").title = auto ? "Chosen automatically (Routing in the menu)" : "Model";
+}
+
+async function showStats() {
+  const r = await api("/api/routing/stats");
+  if (!r.modes.length) { $("stats").innerHTML = `<div class="hint">No turns logged yet.</div>`; return; }
+  $("stats").innerHTML = `<table><tr><th>mode</th><th>turns</th><th>avg $</th><th>router</th><th>reply</th></tr>` +
+    r.modes.map((m) => `<tr><td>${m.mode}</td><td>${m.turns}</td><td>${m.avg_cost_usd.toFixed(5)}</td>` +
+      `<td>${m.avg_router_ms.toFixed(0)} ms</td><td>${m.avg_reply_s.toFixed(1)} s</td></tr>`).join("") +
+    `</table><div class="hint">Full log: ${esc(r.log)}</div>`;
 }
 
 function renderState() {
@@ -259,7 +303,11 @@ function renderState() {
                      (b.key.limit != null ? ` of $${b.key.limit}` : "");
   $("budget").innerHTML = html;
   $("backend").textContent = "Backend: " + state.backend;
-  $("workspace").textContent = "Workspace: " + state.workspace + " · web search: " + (state.search || "not set up");
+  $("workspace").textContent = "Workspace: " + state.workspace;
+  const su = state.search_usage;
+  html += `<br>Web search (${state.search || "not set up"}): <b>${su.used}</b> of ${su.limit} plan credits this month` +
+          (su.used >= su.limit ? (su.hard_stop ? " (paused until the 1st)" : " (now pay-as-you-go, up to your Tavily cap)") : "");
+  $("budget").innerHTML = html;
   $("sessions").innerHTML = state.sessions.map((s) =>
     `<div class="sess ${session && s.id === session.id ? "active" : ""}">
        <a href="#${s.id}">${esc(s.title)}<br><small>${esc(s.alias)} · $${s.cost_usd.toFixed(4)}</small></a>
@@ -290,7 +338,7 @@ async function send() {
   await ensureSession();
   $("input").value = ""; autoGrow();
   const alias = $("model").value;
-  if (alias !== session.alias && session.transcript.length) add({ role: "event", text: `Switched to ${alias}. It gets the same history.` });
+  if (session.routing === "manual" && alias !== session.alias && session.transcript.length) add({ role: "event", text: `Switched to ${alias}. It gets the same history.` });
   add({ role: "user", text });
   let bubble = null, reply = "";
 
@@ -315,6 +363,9 @@ async function send() {
           bubble = null; reply = "";
         } else if (event.type === "tool") {
           add({ role: "tool", ...event });
+        } else if (event.type === "route") {
+          const label = event.alias === "openrouter/auto" ? "OpenRouter auto" : event.alias;
+          add({ role: "event", text: `Routed to ${label}${event.route ? " (" + event.route + ")" : ""} by ${event.mode} in ${Math.round(event.router_ms)} ms: ${event.reason}` });
         } else if (event.type === "compacted") {
           add({ role: "event", text: `Older turns compacted into a ~${event.summary_tokens}-token summary.` });
         } else if (event.type === "error") {
@@ -347,6 +398,8 @@ $("menu").onclick = () => document.body.classList.toggle("drawer");
 $("scrim").onclick = () => document.body.classList.remove("drawer");
 $("newChat").onclick = () => { session = null; location.hash = ""; renderSession(); renderState(); document.body.classList.remove("drawer"); $("input").focus(); };
 $("model").onchange = async () => { if (session) { session = await api("/api/sessions/" + session.id, { method: "PATCH", body: { alias: $("model").value } }); } };
+$("routing").onchange = async () => { await ensureSession(); session = await api("/api/sessions/" + session.id, { method: "PATCH", body: { routing: $("routing").value } }); renderChatPanel(); };
+$("statsBtn").onclick = showStats;
 $("tools").onchange = async () => { await ensureSession(); session = await api("/api/sessions/" + session.id, { method: "PATCH", body: { tools: $("tools").value } }); renderChatPanel(); };
 $("compact").onclick = async () => {
   if (!session) return;

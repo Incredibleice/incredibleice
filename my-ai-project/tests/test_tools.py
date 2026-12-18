@@ -96,3 +96,27 @@ def test_old_session_files_still_load():
                            "created": 0, "updated": 0, "steps": [], "transcript": [],
                            "convo": {"instructions": "x"}})
     assert s.tools == "research"
+
+
+def test_search_meter_counts_and_pauses(tmp_path, monkeypatch):
+    from lab.tools import SearchMeter
+    calls = []
+    monkeypatch.setattr(tools_mod, "search_tavily", lambda q, n, key: calls.append(q) or [
+        {"title": "R", "url": "https://e.com", "snippet": "s"}])
+    box = Toolbox(tmp_path / "ws", {"tavily": "k"}, SearchMeter(tmp_path / "usage.json", 2, hard_stop=True))
+    box.web_search("a"); box.web_search("b")
+    out = box.web_search("c")
+    assert len(calls) == 2 and box.meter.used() == 2
+    assert "paused" in out and "2 searches this month, plan 2" in out
+    box.meter.hard_stop = False                      # pay-as-you-go: keeps searching
+    box.web_search("d")
+    assert len(calls) == 3
+
+
+def test_provider_limit_becomes_a_clear_message(tmp_path, monkeypatch):
+    import urllib.error
+    def over(q, n, key):
+        raise urllib.error.HTTPError("https://api.tavily.com/search", 432, "limit", {}, None)
+    monkeypatch.setattr(tools_mod, "search_tavily", over)
+    out = Toolbox(tmp_path / "ws", {"tavily": "k"}).web_search("x")
+    assert "paused" in out and "432" in out

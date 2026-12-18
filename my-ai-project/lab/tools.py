@@ -35,6 +35,8 @@ import os
 import socket
 import subprocess
 import sys
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from html.parser import HTMLParser
@@ -80,6 +82,49 @@ def search_brave(query: str, n: int, key: str) -> list[dict[str, str]]:
         data = json.load(r)
     return [{"title": x.get("title", ""), "url": x.get("url", ""), "snippet": x.get("description", "")}
             for x in data.get("web", {}).get("results", [])]
+
+
+class SearchMeter:
+    """Counts web searches per month in LAB_HOME/search_usage.json, so you
+    stay inside the search provider's free plan.
+
+    Tavily's plan gives a fixed number of credits a month (a basic search
+    costs 1). Past that, pay-as-you-go kicks in up to the spending cap you set
+    in Tavily's dashboard, and at the cap Tavily refuses. Both limits end in
+    the same plain message instead of an error.
+
+    hard_stop=True (LAB_SEARCH_HARD_STOP=1) makes the harness itself stop at
+    the plan credits, for a month where you want $0 of overage."""
+
+    def __init__(self, path: Path | None, monthly_limit: int, hard_stop: bool = False):
+        self.path, self.limit, self.hard_stop = path, monthly_limit, hard_stop
+
+    def _load(self) -> dict[str, int]:
+        if self.path and self.path.exists():
+            try:
+                return json.loads(self.path.read_text(encoding="utf-8"))
+            except ValueError:
+                pass
+        return {}
+
+    def used(self) -> int:
+        return self._load().get(time.strftime("%Y-%m"), 0)
+
+    def remaining(self) -> int:
+        return max(0, self.limit - self.used())
+
+    def add(self, credits: int = 1) -> None:
+        if not self.path:
+            return
+        data = self._load()
+        month = time.strftime("%Y-%m")
+        data[month] = data.get(month, 0) + credits
+        self.path.write_text(json.dumps(data), encoding="utf-8")
+
+
+OUT_OF_CREDITS = ("Web search is paused: this month's search credits or spending cap are used up "
+                  "({used} searches this month, plan {limit}). It resets on the 1st. Answer from what you "
+                  "already know and say that you couldn't search.")
 
 
 class _TextExtractor(HTMLParser):
@@ -147,11 +192,13 @@ _opener = urllib.request.build_opener(_PublicOnlyRedirects)
 
 
 class Toolbox:
-    def __init__(self, workspace: Path, search_keys: dict[str, str | None] | None = None):
+    def __init__(self, workspace: Path, search_keys: dict[str, str | None] | None = None,
+                 meter: SearchMeter | None = None):
         self.root = Path(workspace).resolve()
         self.root.mkdir(parents=True, exist_ok=True)
         keys = search_keys or {}
         self.tavily_key, self.brave_key = keys.get("tavily"), keys.get("brave")
+        self.meter = meter or SearchMeter(None, 1500)
         self._funcs: dict[str, Callable[..., str]] = {
             "web_search": self.web_search, "fetch_url": self.fetch_url,
             "list_files": self.list_files, "read_file": self.read_file,
@@ -215,13 +262,22 @@ class Toolbox:
     # ---- web ------------------------------------------------------------------------
     def web_search(self, query: str, max_results: int = 5) -> str:
         n = max(1, min(int(max_results), 8))
-        if self.tavily_key:
-            results = search_tavily(query, n, self.tavily_key)
-        elif self.brave_key:
-            results = search_brave(query, n, self.brave_key)
-        else:
+        if not self.search_provider:
             return ("Error: web search isn't set up. Add TAVILY_API_KEY (free at tavily.com) "
                     "or BRAVE_API_KEY to your secrets.")
+        if self.meter.hard_stop and self.meter.remaining() <= 0:
+            return OUT_OF_CREDITS.format(used=self.meter.used(), limit=self.meter.limit)
+        try:
+            if self.tavily_key:
+                results = search_tavily(query, n, self.tavily_key)   # basic depth: 1 credit
+            else:
+                results = search_brave(query, n, self.brave_key)
+        except urllib.error.HTTPError as e:
+            if e.code in (429, 432, 433):    # rate limit / plan limit / pay-as-you-go limit
+                return OUT_OF_CREDITS.format(used=self.meter.used(), limit=self.meter.limit) + \
+                    f" (The provider answered {e.code}.)"
+            raise
+        self.meter.add(1)
         if not results:
             return "No results."
         return "\n\n".join(f"[{i}] {r['title']}\n{r['url']}\n{r['snippet'][:500]}"

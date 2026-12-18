@@ -10,12 +10,13 @@ API (all JSON):
     GET    /api/state                      models, budget, session list
     POST   /api/sessions                   {alias}           -> new session
     GET    /api/sessions/{id}                                -> full session
-    PATCH  /api/sessions/{id}              {title?, alias?, tools: off|research|sandbox}
+    PATCH  /api/sessions/{id}              {title?, alias?, tools?, routing?}
     DELETE /api/sessions/{id}
     POST   /api/sessions/{id}/pin          {fact}
     DELETE /api/sessions/{id}/pin/{n}
     POST   /api/sessions/{id}/compact
     POST   /api/sessions/{id}/chat         {text, alias}     -> stream of JSON lines
+    GET    /api/routing/stats                                -> per-mode comparison
 
 The chat reply streams as newline-delimited JSON (one engine event per line),
 which a browser reads with fetch() and a stream reader.
@@ -31,6 +32,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 
 from .budget import OpenRouterKey
 from .engine import Engine
+from .routing import MODES
 from .tools import LEVELS
 
 STATIC = Path(__file__).parent / "static"
@@ -83,6 +85,11 @@ def create_app(engine: Engine, settings) -> FastAPI:
                            "key": key.status() if key else None},
                 "workspace": str(engine.toolbox.root),
                 "search": engine.toolbox.search_provider,
+                "search_usage": {"used": engine.toolbox.meter.used(), "limit": engine.toolbox.meter.limit,
+                                 "hard_stop": engine.toolbox.meter.hard_stop},
+                "routing": {"modes": engine.model_router.modes(),
+                            "arch": engine.model_router.arch.status() if engine.model_router.arch else "off",
+                            "arch_model": engine.model_router.arch.model if engine.model_router.arch else None},
                 "sessions": engine.store.list()}
 
     # ---- sessions -------------------------------------------------------------------------
@@ -104,6 +111,8 @@ def create_app(engine: Engine, settings) -> FastAPI:
             s.alias = str(changes["alias"])
         if changes.get("tools") in LEVELS:
             s.tools = changes["tools"]
+        if changes.get("routing") in MODES:
+            s.routing = changes["routing"]
         engine.store.save(s)
         return engine.session_view(s)
 
@@ -137,6 +146,10 @@ def create_app(engine: Engine, settings) -> FastAPI:
         except Exception as e:
             raise HTTPException(502, f"compaction failed: {e}")
         return {"compacted": done, **engine.session_view(s)}
+
+    @app.get("/api/routing/stats")
+    def routing_stats():
+        return {"modes": engine.routing_log.stats(), "log": str(engine.routing_log.path)}
 
     # ---- the chat stream ----------------------------------------------------------------------
     @app.post("/api/sessions/{sid}/chat")
